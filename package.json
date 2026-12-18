@@ -1,0 +1,24 @@
+{
+  "name": "discord-clone",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Clon de Discord: videollamadas, screen share, E2E encryption, grupos, roles y más.",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "npm --workspace server run dev",
+    "dev:client": "npm --workspace client run dev",
+    "build": "npm --workspace client run build",
+    "start": "npm --workspace server run start",
+    "test": "NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-api.mjs && NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-e2e.mjs && NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-socket.mjs && NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-voice.mjs && NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-friends.mjs",
+    "test:browser": "NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-browser.mjs",
+    "test:ux": "NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-ux.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "playwright": "^1.66.0"
+  }
+}

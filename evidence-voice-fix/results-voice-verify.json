@@ -1,0 +1,111 @@
+{
+  "pass": 26,
+  "fail": 0,
+  "results": [
+    {
+      "n": "A se conecta a V1 (voiceChannelId en el store)",
+      "ok": true
+    },
+    {
+      "n": "U-2a: sonido \"join\" PROPIO al entrar en la llamada (1× acorde 440→550→660 Hz)",
+      "ok": true
+    },
+    {
+      "n": "AudioContext en estado 'running' (el sonido es audible de verdad)",
+      "ok": true
+    },
+    {
+      "n": "B se conecta a V1",
+      "ok": true
+    },
+    {
+      "n": "A ve a B en el roster de V1 (voice:peer-joined en vivo)",
+      "ok": true
+    },
+    {
+      "n": "U-2a: sonido \"join\" REMOTO en A cuando B entra (2× acordes: propio + de B)",
+      "ok": true
+    },
+    {
+      "n": "U-2a: B también oye su sonido propio al entrar",
+      "ok": true
+    },
+    {
+      "n": "B ve a A en el roster de V1 (voice:peers al entrar)",
+      "ok": true
+    },
+    {
+      "n": "A cambia a V2 (voiceChannelId=V2)",
+      "ok": true
+    },
+    {
+      "n": "U-2b: el roster de V1 en el cliente de A deja de incluirle (antes se quedaba)",
+      "ok": true
+    },
+    {
+      "n": "A aparece en el roster de V2 (solo ahí)",
+      "ok": true
+    },
+    {
+      "n": "U-2b: B (que se queda en V1) deja de ver a A en V1 (peer-left en vivo)",
+      "ok": true
+    },
+    {
+      "n": "U-2b: la sidebar de A muestra a A en UN solo canal (DOM: 1× «🔊 voipa_1797629474656»; antes 2×)",
+      "ok": true
+    },
+    {
+      "n": "U-2b: la sidebar de B ya no muestra a A en ningún canal",
+      "ok": true
+    },
+    {
+      "n": "U-2: al cambiar, A oye solo su «join» de V2 y ningún «leave» propio (guard self peer-left OK)",
+      "ok": true
+    },
+    {
+      "n": "U-2: B oye exactamente el «leave» de A al cambiar de canal (sin regresión)",
+      "ok": true
+    },
+    {
+      "n": "A sale de la llamada (voiceChannelId=null)",
+      "ok": true
+    },
+    {
+      "n": "U-2b: al salir, A deja de aparecer en el roster de V2 en su propia sidebar",
+      "ok": true
+    },
+    {
+      "n": "U-2b: la sidebar de A no muestra a A en ningún canal tras salir",
+      "ok": true
+    },
+    {
+      "n": "U-2c: al colgar suena el acorde «leave» propio — sonido de desconexión (aunque estés solo en la llamada)",
+      "ok": true
+    },
+    {
+      "n": "B sigue en V1 con roster limpio [B] (sin huérfanos)",
+      "ok": true
+    },
+    {
+      "n": "A reentra en V2",
+      "ok": true
+    },
+    {
+      "n": "A cuelga con el botón ✕ (voiceChannelId=null)",
+      "ok": true
+    },
+    {
+      "n": "U-2c: botón ✕ → exactamente «join» (al reentrar) + «leave» (al colgar), sin sonidos extra",
+      "ok": true
+    },
+    {
+      "n": "U-2c: tras colgar con ✕ el roster de V2 queda limpio (sin regresión U-2b)",
+      "ok": true
+    },
+    {
+      "n": "cero errores de JavaScript (pageerror) en ambas páginas",
+      "ok": true
+    }
+  ],
+  "pageErrors": []
+}

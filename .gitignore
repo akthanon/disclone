@@ -1,0 +1,23 @@
+# ---- Dependencias ----
+node_modules/
+
+# ---- Build del cliente (se genera con `npm run build` / install.sh) ----
+/client/dist/
+
+# ---- Datos de la aplicación (NO subir: base de datos y ficheros de usuarios) ----
+/data/
+/server/uploads/
+
+# ---- Secretos y configuración local ----
+/server/.env
+.env
+.env.*
+!.env.example
+
+# ---- Certificados TLS auto-firmados (install.sh los genera si faltan) ----
+/server/certs/*.pem
+
+# ---- Logs y temporales ----
+*.log
+npm-debug.log*
+.DS_Store

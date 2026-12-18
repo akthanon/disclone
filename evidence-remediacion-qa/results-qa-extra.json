@@ -1,0 +1,39 @@
+{
+  "pass": 8,
+  "fail": 0,
+  "results": [
+    {
+      "n": "B4: avatar 6 MB → 400 \"Un archivo supera el límite de 5 MB\"",
+      "ok": true
+    },
+    {
+      "n": "B4: mensaje con adjunto 6 MB aceptado (límite real 25 MB)",
+      "ok": true
+    },
+    {
+      "n": "B4: adjunto 26 MB → 400 \"Un archivo supera el límite de 25 MB\"",
+      "ok": true
+    },
+    {
+      "n": "B5: /join/CODE captura el código en sessionStorage",
+      "ok": true
+    },
+    {
+      "n": "B6: texto EN del modal de unión sin duplicar (1×«not the username») — \"It's 8 characters — it's not the username nor the server name.\"",
+      "ok": true
+    },
+    {
+      "n": "B5: registro completado desde /join/CODE",
+      "ok": true
+    },
+    {
+      "n": "B5: el usuario registrado se UNE automáticamente al servidor",
+      "ok": true
+    },
+    {
+      "n": "B5: la UI selecciona el servidor tras unirse",
+      "ok": true
+    }
+  ],
+  "pageerrors": []
+}

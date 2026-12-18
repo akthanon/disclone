@@ -1,0 +1,29 @@
+# Disclone — servicio de USUARIO de systemd (plantilla).
+# La rellena install.sh con rutas y binario absolutos y lo instala en
+# ~/.config/systemd/user/disclone.service.
+#
+# Ventajas de ser servicio de USUARIO (no de sistema):
+#   · no requiere root para instalarlo ni para gestionarlo,
+#   · el puerto 4000 (>1024) no necesita privilegios,
+#   · con `loginctl enable-linger` sobrevive a reinicios sin sesión iniciada.
+[Unit]
+Description=Disclone — clon de Discord (web + API + voz/videollamadas)
+Documentation=file://@REPO_DIR@/GUIA-INSTALACION.md
+# Sin dependencias de red: la app usa SQLite local y Restart=always reintenta
+# cualquier arranque prematuro.
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO_DIR@/server
+ExecStart=@NODE_BIN@ index.js
+Restart=always
+RestartSec=3
+# La aplicación carga su configuración (secretos, puerto, TLS) desde
+# server/.env mediante dotenv — no hace falta EnvironmentFile aquí.
+Environment=NODE_ENV=production
+# Endurecimiento básico del proceso:
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

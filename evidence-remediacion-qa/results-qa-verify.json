@@ -1,0 +1,119 @@
+{
+  "pass": 28,
+  "fail": 0,
+  "results": [
+    {
+      "n": "B2: bloqueo 429 tras 5 fallos (intento #6)",
+      "ok": true
+    },
+    {
+      "n": "B2: mensaje 429 correcto (ES)",
+      "ok": true
+    },
+    {
+      "n": "B3: outsider → 403 con mensaje exacto",
+      "ok": true
+    },
+    {
+      "n": "B7: registro inválido → 400 \"Datos inválidos: revisa el formulario\"",
+      "ok": true
+    },
+    {
+      "n": "B8: 8 espacios → 400 con mensaje correcto",
+      "ok": true
+    },
+    {
+      "n": "B9: 12 códigos válidos (8 chars, sin 0/O/1/l/I): tcZVHnVj, ZWutbrMq, gzUZZdTT…",
+      "ok": true
+    },
+    {
+      "n": "B11: /uploads inexistente → 404 application/json",
+      "ok": true
+    },
+    {
+      "n": "A1: 2 labels de login con for/id válidos",
+      "ok": true
+    },
+    {
+      "n": "A2: landmarks nav/nav/main/header/aside presentes",
+      "ok": true
+    },
+    {
+      "n": "A5: skip-link visible al focus (left=8px)",
+      "ok": true
+    },
+    {
+      "n": "A2: aside de miembros visible en servidor",
+      "ok": true
+    },
+    {
+      "n": "A3: messages role=log aria-live + typing aria-live",
+      "ok": true
+    },
+    {
+      "n": "A3: toast role=status",
+      "ok": true
+    },
+    {
+      "n": "A4: dialog aria-labelledby → <H2>",
+      "ok": true
+    },
+    {
+      "n": "P2-11: botón de eliminar habilitado solo con pass+ELIMINAR",
+      "ok": true
+    },
+    {
+      "n": "B10: <html lang> sincronizado (es→en)",
+      "ok": true
+    },
+    {
+      "n": "B1: mensaje fijado muestra 📌 'Mensaje fijado'",
+      "ok": true
+    },
+    {
+      "n": "B1: contador de fijados = 1",
+      "ok": true
+    },
+    {
+      "n": "B1: panel lista el mensaje fijado",
+      "ok": true
+    },
+    {
+      "n": "B1: 'Ir al mensaje' salta al anclaje #msg-id",
+      "ok": true
+    },
+    {
+      "n": "B1: unpin desde el panel quita el 📌",
+      "ok": true
+    },
+    {
+      "n": "B1: pin en vivo llega al otro cliente sin recarga (payload completo)",
+      "ok": true
+    },
+    {
+      "n": "P2-12: badge E2E en cabecera del DM (🔐 Cifrado de extremo a extremo)",
+      "ok": true
+    },
+    {
+      "n": "B1: pin de DM se muestra DESCIFRADO en el panel",
+      "ok": true
+    },
+    {
+      "n": "P2-13: 4 botones de voz con aria-label (+aria-pressed en toggles)",
+      "ok": true
+    },
+    {
+      "n": "B7-EN: error de login en EN (\"Invalid credentials\")",
+      "ok": true
+    },
+    {
+      "n": "P2-10: tocar icono de servidor abre el drawer de canales",
+      "ok": true
+    },
+    {
+      "n": "cero pageerrors en toda la sesión",
+      "ok": true
+    }
+  ],
+  "pageerrors": []
+}
