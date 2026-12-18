@@ -23,7 +23,7 @@ No hace falta root para instalar ni para gestionar el servicio (puerto 4000 > 10
 ## 2. Instalación en un clic
 
 ```bash
-git clone <URL-DEL-REPO> discord-clone
+git clone https://github.com/akthanon/discord-clone.git discord-clone
 cd discord-clone
 ./install.sh
 ```

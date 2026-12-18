@@ -22,7 +22,7 @@ certificado TLS, y deja la app corriendo como **servicio systemd de usuario
 que sobrevive a reinicios** y se relanza solo si cae:
 
 ```bash
-git clone <URL-DEL-REPO> discord-clone
+git clone https://github.com/akthanon/discord-clone.git discord-clone
 cd discord-clone
 ./install.sh
 ```
