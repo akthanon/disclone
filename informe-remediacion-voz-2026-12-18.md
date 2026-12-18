@@ -84,3 +84,29 @@ Dos usuarios reales (A y B) en Chromium con dispositivos de audio falsos, y un *
 ---
 
 *Informe generado el 18-dic-2026 tras rebuild (`index-DnDs7BJA.js`) + reinicio del servidor + verificación con 2 usuarios reales y regresión completa.*
+
+---
+
+## 5. Actualización U-2c — sonido de DESCONEXIÓN (18-dic-2026, misma tarde)
+
+**Petición del usuario:** «que cuando se termine la llamada también haya un sonido de desconexión, ya que si no hay nadie en la llamada no suena; solo existe sonido de llamada terminada cuando hay gente».
+
+**Causa:** el acorde «leave» («llamada terminada») solo lo disparaba el `voice:peer-left` **remoto** (store.js) → solo se oía cuando había MÁS gente en el canal. Quien colgaba (estando solo o no) no oía nada en su propio cliente.
+
+**Fix (3 ficheros):**
+
+| Fichero | Cambio |
+|---|---|
+| `client/src/lib/voice.js` | `leave({ sound })`: con `sound:true` reproduce el acorde «leave» **propio** al colgar (solo si realmente estaba en llamada) |
+| `client/src/components/ChannelSidebar.jsx` | Volver a clicar el canal conectado → `leave({ sound: true })` |
+| `client/src/components/voice/VoiceConnectBar.jsx` | Botón ✕ → `leave({ sound: true })` |
+
+El **cambio de canal NO** activa el sonido (sigue sonando solo el «join» del canal nuevo — U-2 verificado). Las limpiezas del sistema (logout, canal/servidor borrado, `deleteAccount`) siguen silenciosas: no pasan `sound:true`.
+
+**Build:** `index-DQjNAQyA.js` · **Verificación:** `verify-voice.mjs` ampliado a **26/26 ✅**:
+- F4: colgar clicando el canal → exactamente el acorde «leave» propio.
+- F5 (nueva): reentrar + botón ✕ → exactamente «join»+«leave», sin sonidos extra, roster limpio (sin regresión U-2b).
+
+**Regresión completa re-ejecutada contra este build: 8 suites, 0 fallos** (API 73+10+4+12 · browser 27 · UX 16 · R3 59 · R4 27 · DM 6 · QA 28+8).
+
+**Además (misma tarde):** el proyecto quedó **preparado para GitHub** y **migrado a servicio systemd**: `install.sh` (instalación de un solo click: dependencias + build + secretos + certificado TLS + servicio + linger), `uninstall.sh`, `deploy/disclone.service.template`, `GUIA-INSTALACION.md`, `.gitignore` y repo git inicializado (rama `main`). La app corre ahora como `systemctl --user disclone` con `Restart=always` y `Linger=yes`: **sobrevive a reinicios sin sesión** y se auto-recupera ante caídas (verificado con `kill -9`: relanzado en <7 s, HTTP 200; `verify-voice` 26/26 re-ejecutado contra el despliegue como servicio).
