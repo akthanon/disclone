@@ -84,20 +84,20 @@ router.post("/", requireAuth, (req, res) => {
 router.get("/:id", requireAuth, (req, res) => {
   const server = db.prepare("SELECT * FROM servers WHERE id = ?").get(req.params.id);
   if (!server) return res.status(404).json({ error: "Servidor no encontrado" });
-  // Pentest #4 (IDOR): antes cualquier usuario autenticado leía cualquier
-  // servidor (canales, roles con permisos, miembros) enumerando ids. Solo
-  // los miembros pueden ver el detalle (quien entra por invite ya es miembro
-  // cuando el cliente pide el detalle).
+  // Pentest #4 (IDOR): before, any authenticated user could read any
+  // server (channels, roles with permissions, members) by enumerating ids.
+  // Only members can see the detail (whoever joins via invite is already a
+  // member by the time the client requests the detail).
   if (!isMember(server.id, req.user.id))
     return res.status(403).json({ error: "Sin acceso: no eres miembro de este servidor" });
   const allChannels = db
     .prepare("SELECT * FROM channels WHERE server_id = ? ORDER BY position ASC, id ASC")
     .all(server.id);
-  // R2-1 (ronda 2): antes se devolvían TODOS los canales sin mirar permisos:
-  // un overwrite con deny VIEW_CHANNEL no ocultaba nada en la UI (los datos
-  // del canal viajaban igualmente al cliente). Ahora se filtra por lectura
-  // real y una categoría oculta oculta TAMBIÉN a sus hijos (la UI no sabría
-  // dónde colgarlos).
+  // R2-1 (round 2): before, ALL channels were returned without checking
+  // permissions: a deny VIEW_CHANNEL overwrite hid nothing in the UI (the
+  // channel data still traveled to the client). Now it is filtered by real
+  // read access and a hidden category ALSO hides its children (the UI would
+  // not know where to hang them).
   const canView = new Map();
   for (const ch of allChannels) canView.set(ch.id, canReadChannelRow(ch, req.user.id));
   const channels = allChannels.filter((ch) => {
@@ -119,7 +119,7 @@ router.get("/:id", requireAuth, (req, res) => {
 router.get("/:id/members", requireAuth, (req, res) => {
   if (!db.prepare("SELECT * FROM servers WHERE id = ?").get(req.params.id))
     return res.status(404).json({ error: "Servidor no encontrado" });
-  // Pentest #4 (IDOR): la lista de miembros también es solo para miembros.
+  // Pentest #4 (IDOR): the member list is also members-only.
   if (!isMember(Number(req.params.id), req.user.id))
     return res.status(403).json({ error: "Sin acceso: no eres miembro de este servidor" });
   res.json({ members: listServerMembers(req.params.id) });
@@ -129,8 +129,8 @@ function getIo(req) {
   try { return req.app.get("io"); } catch { return null; }
 }
 
-// POST /api/servers/:id/members  (añadir miembro directo — "1 clic" desde Amigos)
-// Requiere MANAGE_SERVER (el owner tiene ADMINISTRATOR ⇒ siempre puede).
+// POST /api/servers/:id/members  (add member directly — "1 click" from Friends)
+// Requires MANAGE_SERVER (the owner has ADMINISTRATOR ⇒ can always do it).
 const AddMemberSchema = z.object({ userId: z.number().int().positive() });
 router.post("/:id/members", requireAuth, (req, res) => {
   const parsed = AddMemberSchema.safeParse(req.body);
@@ -149,7 +149,7 @@ router.post("/:id/members", requireAuth, (req, res) => {
     return res.json({ member: serializeMember(server.id, target.id), alreadyMember: true });
 
   addMember(server.id, target.id);
-  // Aviso en tiempo real: el servidor aparece en la barra lateral sin recargar
+  // Real-time notice: the server appears in the sidebar without reloading
   const io = getIo(req);
   if (io) {
     io.to(`user:${target.id}`).emit("server:added", {
@@ -186,12 +186,12 @@ router.patch("/:id/members/:userId", requireAuth, (req, res) => {
     .get(req.params.id, req.params.userId);
   if (!member) return res.status(404).json({ error: "Miembro no encontrado" });
 
-  // Pentest #1 (CRÍTICA, escalada de privilegios): la excepción "puedes
-  // editarte a ti mismo" estaba pensada para el nickname pero también dejaba
-  // pasar `roles`, así que CUALQUIER miembro se auto-asignaba el rol Admin
-  // (y el body aceptaba ids de roles que ni siquiera existían en el servidor).
-  // Ahora: asignar roles SIEMPRE exige MANAGE_ROLES y cada rol debe existir
-  // en este servidor. El self-edit queda limitado al nickname.
+  // Pentest #1 (CRITICAL, privilege escalation): the "you can edit yourself"
+  // exception was meant for the nickname but also let `roles` through, so
+  // ANY member could self-assign the Admin role (and the body accepted role
+  // ids that did not even exist in the server). Now: assigning roles ALWAYS
+  // requires MANAGE_ROLES and each role must exist in this server.
+  // Self-edit is limited to the nickname.
   if (parsed.data.roles !== undefined) {
     if (!userCan(serverId, req.user.id, "MANAGE_ROLES"))
       return res.status(403).json({ error: "Sin permiso MANAGE_ROLES" });
@@ -201,7 +201,7 @@ router.patch("/:id/members/:userId", requireAuth, (req, res) => {
     if (!parsed.data.roles.every((id) => validRoleIds.has(id)))
       return res.status(400).json({ error: "Uno de los roles no pertenece a este servidor" });
   }
-  // Nickname de OTRA persona: operación de gestión (MANAGE_ROLES).
+  // Nickname of SOMEONE ELSE: a management operation (MANAGE_ROLES).
   if (parsed.data.nickname !== undefined && !isSelf && !userCan(serverId, req.user.id, "MANAGE_ROLES"))
     return res.status(403).json({ error: "Sin permiso para editar el nickname de otros miembros" });
 
@@ -215,22 +215,22 @@ router.patch("/:id/members/:userId", requireAuth, (req, res) => {
 });
 
 // POST /api/servers/:id/invite  { maxUses?, maxAgeSeconds? }
-// R2-13 (ronda 2): los invites eran ETERNOS e ILIMITADOS — un código filtrado
-// (captura de pantalla, link público) funcionaba para siempre. Ahora todos
-// expiran a los 7 días por defecto y admiten límites opcionales.
-// maxAgeSeconds mínimo 1s (también hace testeable la expiración).
+// R2-13 (round 2): invites were ETERNAL and UNLIMITED — a leaked code
+// (screenshot, public link) worked forever. Now all expire after 7 days
+// by default and accept optional limits.
+// maxAgeSeconds minimum 1s (also makes expiration testable).
 const InviteSchema = z.object({
   maxUses: z.number().int().min(1).max(1000).optional(),
   maxAgeSeconds: z.number().int().min(1).max(60 * 60 * 24 * 30).optional(),
 });
 const INVITE_DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-// B9 (QA 2026-12-18): la UI dice «Son 8 caracteres» pero el generador viejo
-// (randomToken base64url + replace de '-'/'_' + slice) producía códigos de 7
-// caracteres en ~16% de los casos. Ahora: SIEMPRE 8 caracteres de un alfabeto
-// sin ambiguos (sin 0/O/1/l/I) y sin colisiones con códigos existentes.
-const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"; // sin 0, O, 1, l, I
+// B9 (QA 2026-12-18): the UI says «It is 8 characters» but the old generator
+// (randomToken base64url + replacing '-'/'_' + slice) produced 7-character
+// codes in ~16% of cases. Now: ALWAYS 8 characters from an unambiguous
+// alphabet (no 0/O/1/l/I) and without collisions with existing codes.
+const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"; // no 0, O, 1, l, I
 function genInviteCode() {
-  const limit = 256 - (256 % INVITE_ALPHABET.length); // rechazo: sin sesgo módulo
+  const limit = 256 - (256 % INVITE_ALPHABET.length); // rejection: no modulo bias
   let out = "";
   while (out.length < 8) {
     for (const b of crypto.randomBytes(16)) {
@@ -241,9 +241,9 @@ function genInviteCode() {
   return out;
 }
 router.post("/:id/invite", requireAuth, (req, res) => {
-  // B3 (QA 2026-12-18): membería explícita PRIMERO — userCan ya la exige,
-  // pero así el no-miembro recibe el mensaje CLARO en vez del genérico de
-  // permiso (que sería el resultado de la evaluación de permisos baseline).
+  // B3 (QA 2026-12-18): explicit membership FIRST — userCan already requires
+  // it, but this way the non-member gets the CLEAR message instead of the
+  // generic permission one (which would be the result of the baseline permission evaluation).
   if (!isMember(req.params.id, req.user.id))
     return res.status(403).json({ error: "Sin acceso: no eres miembro de este servidor" });
   if (!userCan(req.params.id, req.user.id, "CREATE_INVITE"))
@@ -263,8 +263,8 @@ router.post("/:id/invite", requireAuth, (req, res) => {
 // POST /api/servers/join/:code  (join via invite)
 router.post("/join/:code", requireAuth, (req, res) => {
   const code = String(req.params.code || "").trim();
-  // Case-insensitive: los códigos son aleatorios y el usuario puede tecearlos
-  // con mayúsculas/minúsculas distintas a las generadas.
+  // Case-insensitive: codes are random and the user may type them with
+  // upper/lowercase different from the generated ones.
   const invite = db.prepare("SELECT * FROM invites WHERE code = ? COLLATE NOCASE").get(code);
   if (!invite)
     return res
@@ -274,9 +274,9 @@ router.post("/join/:code", requireAuth, (req, res) => {
     return res.status(410).json({ error: "Invite expirado" });
   if (invite.max_uses > 0 && invite.uses >= invite.max_uses)
     return res.status(410).json({ error: "Invite agotado" });
-  // R2-9 (ronda 2): un usuario BANEADO podía volver a entrar con un invite
-  // válido — el baneo era puramente cosmético. Ahora se comprueba la tabla
-  // server_bans antes de añadir como miembro.
+  // R2-9 (round 2): a BANNED user could re-enter with a valid
+  // invite — the ban was purely cosmetic. Now the server_bans table is
+  // checked before adding as a member.
   const ban = db
     .prepare("SELECT 1 FROM server_bans WHERE server_id = ? AND user_id = ?")
     .get(invite.server_id, req.user.id);
@@ -287,11 +287,11 @@ router.post("/join/:code", requireAuth, (req, res) => {
   res.json({ server: serializeServer(server, req.user.id) });
 });
 
-// ---------- R2-9 (ronda 2): moderación y ciclo de vida del servidor ----------
-// Faltaban: expulsar (kick), banear/desbanear, salir de un servidor, borrar
-// el servidor (¡sin limpiar los archivos en disco!), editar/borrar roles y
-// transferir la propiedad. El owner no puede ser expulsado/baneado; el
-// borrado del último miembro elimina el servidor con sus adjuntos.
+// ---------- R2-9 (round 2): server moderation and lifecycle ----------
+// Missing: kick, ban/unban, leaving a server, deleting
+// the server (without cleaning up the files on disk!), editing/deleting roles
+// and transferring ownership. The owner cannot be kicked/banned; deleting
+// the last member removes the server with its attachments.
 
 function broadcastServerEvent(req, serverId, event, payload) {
   const io = getIo(req);
@@ -309,7 +309,7 @@ function getServerOr404(req, res) {
   return server;
 }
 
-// DELETE /api/servers/:id/members/:userId  (expulsar — KICK)
+// DELETE /api/servers/:id/members/:userId  (kick — KICK)
 router.delete("/:id/members/:userId", requireAuth, (req, res) => {
   const server = getServerOr404(req, res);
   if (!server) return;
@@ -354,7 +354,7 @@ router.post("/:id/ban", requireAuth, (req, res) => {
   res.json({ ok: true, serverId: server.id, userId: targetId });
 });
 
-// DELETE /api/servers/:id/bans/:userId  (levantar baneo — BAN)
+// DELETE /api/servers/:id/bans/:userId  (lift ban — BAN)
 router.delete("/:id/bans/:userId", requireAuth, (req, res) => {
   const server = getServerOr404(req, res);
   if (!server) return;
@@ -367,8 +367,8 @@ router.delete("/:id/bans/:userId", requireAuth, (req, res) => {
 });
 
 // POST /api/servers/:id/leave
-// Owner con otros miembros → 400 (transfiere o borra). Owner último miembro
-// → el servidor se elimina (con sus archivos). Miembro normal → sale.
+// Owner with other members → 400 (transfers or deletes). Owner as last member
+// → the server is deleted (with its files). Normal member → leaves.
 router.post("/:id/leave", requireAuth, (req, res) => {
   const server = getServerOr404(req, res);
   if (!server) return;
@@ -398,9 +398,9 @@ router.post("/:id/leave", requireAuth, (req, res) => {
   res.json({ ok: true, deleted: false, serverId: server.id });
 });
 
-// DELETE /api/servers/:id  (MANAGE_SERVER) — borra servidor, canales, roles,
-// miembros, invites, baneos y los ADJUNTOS en disco (antes no existía este
-// endpoint: los servidores eran eternos).
+// DELETE /api/servers/:id  (MANAGE_SERVER) — deletes the server, channels, roles,
+// members, invites, bans and the attachments on disk (before, this endpoint
+// did not exist: servers were eternal).
 router.delete("/:id", requireAuth, (req, res) => {
   const server = getServerOr404(req, res);
   if (!server) return;
@@ -416,7 +416,7 @@ router.delete("/:id", requireAuth, (req, res) => {
   res.json({ ok: true, serverId: server.id });
 });
 
-// PATCH /api/servers/:id/roles/:rid  (editar rol — MANAGE_ROLES)
+// PATCH /api/servers/:id/roles/:rid  (edit role — MANAGE_ROLES)
 const RolePatchSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   color: z.string().max(32).optional(),
@@ -446,7 +446,7 @@ router.patch("/:id/roles/:rid", requireAuth, (req, res) => {
   res.json({ role: db.prepare("SELECT * FROM roles WHERE id = ?").get(rid) });
 });
 
-// DELETE /api/servers/:id/roles/:rid  (borrar rol — MANAGE_ROLES; @everyone no)
+// DELETE /api/servers/:id/roles/:rid  (delete role — MANAGE_ROLES; not @everyone)
 router.delete("/:id/roles/:rid", requireAuth, (req, res) => {
   const server = getServerOr404(req, res);
   if (!server) return;
@@ -457,7 +457,7 @@ router.delete("/:id/roles/:rid", requireAuth, (req, res) => {
   if (!role) return res.status(404).json({ error: "Rol no encontrado" });
   if (role.name === "@everyone")
     return res.status(400).json({ error: "El rol @everyone no se puede borrar" });
-  // limpiar el rol del JSON de members (server_members.roles)
+  // remove the role from the members JSON (server_members.roles)
   const members = db.prepare("SELECT user_id, roles FROM server_members WHERE server_id = ?").all(server.id);
   const upd = db.prepare("UPDATE server_members SET roles = ? WHERE server_id = ? AND user_id = ?");
   for (const m of members) {
@@ -466,7 +466,7 @@ router.delete("/:id/roles/:rid", requireAuth, (req, res) => {
     if (Array.isArray(ids) && ids.includes(rid))
       upd.run(JSON.stringify(ids.filter((x) => x !== rid)), server.id, m.user_id);
   }
-  // limpiar overwrites que apuntaban a este rol (canal-scoped)
+  // clean up overwrites pointing to this role (channel-scoped)
   db.prepare(
     `DELETE FROM channel_overwrites WHERE target_type = 'role' AND target_id = ?
      AND channel_id IN (SELECT id FROM channels WHERE server_id = ?)`
@@ -475,7 +475,7 @@ router.delete("/:id/roles/:rid", requireAuth, (req, res) => {
   res.json({ ok: true, serverId: server.id, roleId: rid });
 });
 
-// POST /api/servers/:id/transfer  { userId }  (solo el owner)
+// POST /api/servers/:id/transfer  { userId }  (owner only)
 router.post("/:id/transfer", requireAuth, (req, res) => {
   const server = getServerOr404(req, res);
   if (!server) return;

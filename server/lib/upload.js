@@ -7,10 +7,10 @@ import { config } from "../config.js";
 fs.mkdirSync(path.join(config.uploadDir, "avatars"), { recursive: true });
 fs.mkdirSync(path.join(config.uploadDir, "files"), { recursive: true });
 
-// Pentest #8: mapa MIME → extensión canónica. La extensión del archivo
-// guardado SIEMPRE sale de aquí (nunca del filename del cliente), de modo
-// que un .html declarado como image/png se guarda como .png y se sirve como
-// image/png. Los MIME no listados se guardan sin extensión (nunca .html/.svg).
+// Pentest #8: MIME → canonical extension map. The saved file's extension
+// ALWAYS comes from here (never from the client's filename), so an .html
+// declared as image/png is saved as .png and served as image/png. MIME types
+// not listed are saved without an extension (never .html/.svg).
 const EXT_BY_MIME = {
   "image/png": ".png",
   "image/jpeg": ".jpg",
@@ -40,20 +40,20 @@ const storage = multer.diskStorage({
     cb(null, path.join(config.uploadDir, isAvatar ? "avatars" : "files"));
   },
   filename: (req, file, cb) => {
-    // Pentest #8: ANTES se preservaba la extensión del filename del cliente
-    // (cualquier extensión pasaba /^[.a-z0-9]+$/), así que un archivo
-    // declarado image/png se guardaba como .html y se servía same-origin con
-    // Content-Type text/html. Ahora la extensión la FUERZA el mapa MIME →
-    // extensión; la extensión del cliente se descarta siempre.
+    // Pentest #8: the client's filename extension used to be preserved
+    // (any extension passed /^[.a-z0-9]+$/), so a file declared image/png
+    // was saved as .html and served same-origin with Content-Type
+    // text/html. Now the MIME → extension map FORCES the extension; the
+    // client's extension is always discarded.
     cb(null, `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${EXT_BY_MIME[file.mimetype] || ""}`);
   },
 });
 
 const allowed = /^image\/(png|jpeg|gif|webp)$/;
 
-// Tipos permitidos para adjuntos de mensajes. Deliberadamente cerrado (sin
-// image/svg+xml ni text/html): un SVG/HTML subido se sirve same-origin y
-// permitirlos abriría la puerta a XSS almacenado vía /uploads.
+// Allowed types for message attachments. Deliberately closed (no
+// image/svg+xml or text/html): an uploaded SVG/HTML is served same-origin and
+// allowing them would open the door to stored XSS via /uploads.
 const ALLOWED_FILE_MIMES = new Set([
   "image/png", "image/jpeg", "image/gif", "image/webp",
   "video/mp4", "video/webm", "video/quicktime",
@@ -77,7 +77,7 @@ export const uploadAvatar = multer({
 
 export const uploadFiles = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024, files: 10 }, // 25MB por archivo, 10 archivos
+  limits: { fileSize: 25 * 1024 * 1024, files: 10 }, // 25MB per file, 10 files
   fileFilter: (req, file, cb) => {
     const mime = String(file.mimetype || "").toLowerCase();
     if (!ALLOWED_FILE_MIMES.has(mime)) {
@@ -89,25 +89,25 @@ export const uploadFiles = multer({
   },
 });
 
-// Convierte una URL pública de subido ("/uploads/files/x.png") en ruta local
-// y borra el archivo. Usado al eliminar canales/cuentas/mensajes para no
-// dejar huérfanos en disco. Path-traversal imposible: regex + basename.
+// Converts a public upload URL ("/uploads/files/x.png") to a local path
+// and deletes the file. Used when deleting channels/accounts/messages to
+// avoid leaving orphans on disk. Path-traversal impossible: regex + basename.
 export function unlinkUploadFile(url) {
   try {
     const m = /^\/uploads\/(avatars|files)\/([^/?#]+)$/.exec(String(url || ""));
     if (!m) return;
     fs.unlinkSync(path.join(config.uploadDir, m[1], path.basename(m[2])));
   } catch {
-    // ya no existe o ruta rara: ignorar
+    // doesn't exist anymore or odd path: ignore
   }
 }
 
-// Middleware de errores: traduce los errores de multer (y los fileFilter con
-// status 400) a respuestas 400 legibles en vez de un 500 genérico.
-// B4 (QA 2026-12-18): el mensaje de tamaño estaba FIJO en «25 MB» pero hay
-// dos límites distintos (avatar 5 MB, adjuntos 25 MB) → un avatar de 5 MB
-// recibía «Un archivo supera el límite de 25 MB». Ahora el mensaje se
-// genera por instancia con su límite real (multerErrorHandlerFor).
+// Error middleware: translates multer errors (and fileFilter errors with
+// status 400) into readable 400 responses instead of a generic 500.
+// B4 (QA 2026-12-18): the size message was HARDCODED to «25 MB» but there
+// are two different limits (avatar 5 MB, attachments 25 MB) → a 5 MB avatar
+// got «Un archivo supera el límite de 25 MB». Now the message is generated
+// per instance with its real limit (multerErrorHandlerFor).
 export function multerErrorHandlerFor(sizeLabel) {
   return function boundMulterErrorHandler(err, req, res, next) {
     if (err instanceof MulterError) {
@@ -126,6 +126,6 @@ export function multerErrorHandlerFor(sizeLabel) {
   };
 }
 
-// Handler por defecto (adjuntos de mensajes: 25 MB). El avatar usa
-// multerErrorHandlerFor("5 MB") en index.js.
+// Default handler (message attachments: 25 MB). The avatar uses
+// multerErrorHandlerFor("5 MB") in index.js.
 export const multerErrorHandler = multerErrorHandlerFor("25 MB");

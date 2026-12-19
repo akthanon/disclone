@@ -13,11 +13,11 @@ function formatBytes(n) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// R3-4 (ronda 3): previsualización del mensaje citado (reply). Antes se
-// pintaba "↩️ Respondiendo a mensaje #398" (ID crudo). Ahora se resuelve el
-// mensaje original —desde el histórico cargado o vía GET /api/messages/:id
-// (con caché en lib/replyCache.js)— y se muestra "↩ autor: fragmento".
-// Los mensajes E2E de DM se descifran vía store.previewMessage.
+// R3-4 (round 3): preview of the quoted message (reply). Before it
+// rendered "↩️ Respondiendo a mensaje #398" (raw ID). Now the original
+// message is resolved —from the loaded history or via GET /api/messages/:id
+// (cached in lib/replyCache.js)— and shown as "↩ author: snippet".
+// E2E DM messages are decrypted via store.previewMessage.
 function ReplyPreview({ replyTo, channelId }) {
   const previewMessage = useStore((s) => s.previewMessage);
   const t = useT();
@@ -26,7 +26,7 @@ function ReplyPreview({ replyTo, channelId }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      // 1) ¿está ya en el histórico cargado de este canal?
+      // 1) is it already in this channel's loaded history?
       const msgs = useStore.getState().messages[channelId] || [];
       const local = msgs.find((m) => m.id === replyTo);
       if (local) {
@@ -34,7 +34,7 @@ function ReplyPreview({ replyTo, channelId }) {
         if (alive) setRef(p);
         return;
       }
-      // 2) pedirlo al servidor (caché incluida) y descifrar si es E2E
+      // 2) request it from the server (cache included) and decrypt if it is E2E
       const m = await replyPreview(replyTo);
       if (!alive) return;
       setRef(m ? await previewMessage(m) : null);
@@ -45,7 +45,7 @@ function ReplyPreview({ replyTo, channelId }) {
   }, [replyTo, channelId, previewMessage]);
 
   if (!ref) {
-    // aún cargando / mensaje inexistente o sin acceso: degradación honesta
+    // still loading / message nonexistent or no access: honest degradation
     return <div className="reply-ref">{t("replyLoading", { id: replyTo })}</div>;
   }
   const snippet = ref.content
@@ -71,18 +71,18 @@ export default function Message({ message, grouped, domId }) {
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(message.content);
   const [showEmoji, setShowEmoji] = useState(false);
-  // R3-6 (ronda 3): imágenes cuyo src falla ( MIME canónico pero contenido no
-  // renderizable, p. ej. un HTML guardado como .png) ya NO desaparecen con
-  // display:none — se degradan a tarjeta de archivo con nombre/tamaño/descarga.
+  // R3-6 (round 3): images whose src fails (canonical MIME but non-
+  // renderable content, e.g. an HTML saved as .png) no longer disappear with
+  // display:none — they degrade to a file card with name/size/download.
   const [brokenImgs, setBrokenImgs] = useState(() => ({}));
 
   const isMe = message.authorId === user?.id;
   const author = message.author;
 
-  // Pentest #3: el botón 📌 se mostraba a TODOS (y el servidor aceptaba el
-  // pin de cualquier usuario autenticado). La UI refleja ahora la política
-  // del servidor: puedes fijar si es tuyo, si es un DM, o si tienes
-  // MANAGE_MESSAGES (bit 7) en el canal de servidor.
+  // Pentest #3: the 📌 button was shown to EVERYONE (and the server accepted
+  // the pin from any authenticated user). The UI now reflects the server
+  // policy: you can pin if it is yours, if it is a DM, or if you have
+  // MANAGE_MESSAGES (bit 7) in the server channel.
   const isDmChannel = dmChannels.some((c) => c.id === message.channelId);
   const isServerChannel = !!serverDetail?.channels?.some((c) => c.id === message.channelId);
   let canPin = isMe || isDmChannel;
@@ -106,11 +106,11 @@ export default function Message({ message, grouped, domId }) {
     return (
       <div className="attachments">
         {message.attachments.map((a) => {
-          // ⚠️ mime puede venir null/vacío en filas antiguas: sin la guarda,
-          // a.mime.startsWith(...) lanzaba TypeError y el mensaje no renderizaba.
+          // ⚠️ mime can be null/empty in old rows: without the guard,
+          // a.mime.startsWith(...) threw a TypeError and the message did not render.
           const mime = String(a.mime || "");
           if (mime.startsWith("image/")) {
-            // R3-6: si la imagen no se puede renderizar, tarjeta de archivo.
+            // R3-6: if the image cannot be rendered, file card.
             if (brokenImgs[a.id]) return <FileCard key={a.id} a={a} />;
             return (
               <img
@@ -230,8 +230,8 @@ export default function Message({ message, grouped, domId }) {
   );
 }
 
-// B1 (QA 2026-12-18): indicador de mensaje fijado — antes el pin solo se
-// veía en el botón 📌 de las acciones hover; un mensaje fijado era indistinguible.
+// B1 (QA 2026-12-18): pinned message indicator — before the pin was only
+// visible on the 📌 button in the hover actions; a pinned message was indistinguishable.
 function PinnedFlag() {
   const t = useT();
   return (
@@ -241,9 +241,9 @@ function PinnedFlag() {
   );
 }
 
-// R3-6 (ronda 3): tarjeta de archivo — sustituto de los adjuntos no
-// renderizables (imagen rota) y presentación de los demás tipos de archivo.
-// Muestra nombre + tamaño + descarga explícita.
+// R3-6 (round 3): file card — substitute for non-renderable attachments
+// (broken image) and presentation of the other file types.
+// Shows name + size + explicit download.
 function FileCard({ a }) {
   const t = useT();
   const size = formatBytes(a.size);

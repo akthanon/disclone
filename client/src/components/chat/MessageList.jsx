@@ -38,8 +38,8 @@ export default function MessageList() {
   }
 
   return (
-    // A3 (QA 2026-12-18): role="log" + aria-live="polite" → los mensajes
-    // nuevos se anuncian a lectores de pantalla sin interrumpir la lectura.
+    // A3 (QA 2026-12-18): role="log" + aria-live="polite" → new messages
+    // are announced to screen readers without interrupting the reading.
     <div className="messages" role="log" aria-live="polite" aria-label={t("messagesRegionAria")} ref={scrollRef}>
       <div className="messages-spacer" />
       {messages.map((m, i) => {
@@ -50,7 +50,7 @@ export default function MessageList() {
           m.contentType !== "system" &&
           m.createdAt - prev.createdAt < 5 * 60 * 1000 &&
           !m.replyTo;
-        // B1: id estable para «saltar al mensaje» desde el panel de fijados.
+        // B1: stable id for «jump to message» from the pinned panel.
         return <Message key={m.id} message={m} grouped={grouped} domId={`msg-${m.id}`} />;
       })}
       <div ref={bottomRef} />

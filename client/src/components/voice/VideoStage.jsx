@@ -9,9 +9,9 @@ function VideoTile({ stream, label, muted, speaking, isScreen, showVideo, playAu
   const tileRef = useRef(null);
   const t = useT();
   const [isFs, setIsFs] = useState(false);
-  // ⚠️ El <video> se monta DESPUÉS (cuando hasVideo pasa a true). El efecto
-  // debe depender también de hasVideo, si no NUNCA se re-ejecuta tras el
-  // montaje y srcObject queda sin asignar → tile en negro para siempre.
+  // ⚠️ The <video> is mounted LATER (when hasVideo becomes true). The effect
+  // must also depend on hasVideo, otherwise it NEVER re-runs after the
+  // mount and srcObject stays unassigned → black tile forever.
   const hasVideo =
     showVideo &&
     stream &&
@@ -24,12 +24,12 @@ function VideoTile({ stream, label, muted, speaking, isScreen, showVideo, playAu
     }
   }, [stream, hasVideo]);
 
-  // 🔊 Audio remoto en un <audio> DEDICADO. Antes el audio no se oía: los
-  // <video> iban muteados (o se mudeaban los de pantalla) y no había ningún
-  // elemento reproduciendo las pistas de audio del peer (micrófono y audio
-  // de la pantalla compartida viajan en el mismo MediaStream remoto).
-  // srcObject es una referencia VIVA: las pistas que lleguen después
-  // (renegociación al compartir pantalla) se suman solas.
+  // 🔊 Remote audio in a DEDICATED <audio>. Before the audio was not heard:
+  // the <video>s were muted (or the screen ones got muted) and there was no
+  // element playing the peer's audio tracks (microphone and audio
+  // of the shared screen travel in the same remote MediaStream).
+  // srcObject is a LIVE reference: tracks that arrive later
+  // (renegotiation when sharing screen) are added on their own.
   useEffect(() => {
     if (audioRef.current && stream && audioRef.current.srcObject !== stream) {
       audioRef.current.srcObject = stream;
@@ -37,13 +37,13 @@ function VideoTile({ stream, label, muted, speaking, isScreen, showVideo, playAu
     }
   }, [stream]);
 
-  // Solo intentamos pintar vídeo si el peer declara tener cámara/pantalla
-  // activas (mediaStates) Y el track está vivo — evita tiles en negro.
+  // We only try to paint video if the peer declares to have camera/screen
+  // active (mediaStates) AND the track is live — avoids black tiles.
 
-  // ⛶ Pantalla completa por tile: el usuario pidió poder ver a plena pantalla
-  // la pantalla compartida o el vídeo del otro. Se pide fullscreen sobre el
-  // PROPIO tile (no sobre el <video>), así la etiqueta y los controles se
-  // mantienen visibles y el <audio> dedicado sigue sonando.
+  // ⛶ Fullscreen per tile: the user asked to be able to view the shared
+  // screen or the other person's video at full screen. Fullscreen is requested
+  // on the tile ITSELF (not on the <video>), so the label and the controls
+  // stay visible and the dedicated <audio> keeps playing.
   useEffect(() => {
     const onChange = () => setIsFs(document.fullscreenElement === tileRef.current);
     document.addEventListener("fullscreenchange", onChange);
@@ -68,9 +68,9 @@ function VideoTile({ stream, label, muted, speaking, isScreen, showVideo, playAu
       title={t("Doble clic o ⛶ para pantalla completa")}
     >
       {hasVideo ? (
-        // SIEMPRE muteado: el sonido lo pone el <audio> de abajo (si no,
-        // se duplicaría el audio cuando el stream lleva pistas de vídeo y
-        // de audio a la vez).
+        // ALWAYS muted: the sound is handled by the <audio> below (otherwise
+        // the audio would be duplicated when the stream carries video and
+        // audio tracks at the same time).
         <video ref={ref} autoPlay playsInline muted />
       ) : (
         <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 48, color: "var(--text-muted)", background: "var(--bg-dark)" }}>
@@ -106,20 +106,20 @@ export default function VideoStage() {
   function nameFor(userId) {
     const uid = String(userId);
     if (user?.id != null && Number(userId) === Number(user.id)) return t("Tú");
-    // 1) Nombre real que llegó con los eventos de voz (siempre disponible:
-    //    el servidor manda {username} en voice:peers / peer-joined / state)
+    // 1) Real name that arrived with the voice events (always available:
+    //    the server sends {username} in voice:peers / peer-joined / state)
     if (snap.userNames?.[uid]) return snap.userNames[uid];
-    // 2) Lista de miembros del servidor (respeta nickname), comparando como
-    //    string — antes `x.userId === userId` fallaba (number vs string del
-    //    key del objeto) y salía "Usuario 43" en vez del nombre real.
+    // 2) Server member list (respects nickname), comparing as
+    //    string — before `x.userId === userId` failed (number vs string from
+    //    the object key) and it showed "Usuario 43" instead of the real name.
     const m = members?.find((x) => String(x.userId) === uid);
     return m?.nickname || m?.user?.username || t("userFallback", { id: userId });
   }
 
   const tiles = [];
 
-  // local: prioridad a lo que se está compartiendo ahora (pantalla > cámara),
-  // para que el compartidor vea su propia pantalla en el tile.
+  // local: priority to what is being shared right now (screen > camera),
+  // so the sharer sees their own screen in the tile.
   const localStream =
     snap.screenOn && snap.screenStream
       ? snap.screenStream
@@ -134,7 +134,7 @@ export default function VideoStage() {
     speaking: snap.speaking.includes("me"),
     isScreen: snap.screenOn,
     showVideo: snap.camOn || snap.screenOn,
-    playAudio: false, // el audio local NO se reproduce (eco)
+    playAudio: false, // local audio is NOT played (echo)
   });
 
   // remotes
@@ -148,7 +148,7 @@ export default function VideoStage() {
       speaking: false,
       isScreen: ms.screen === true,
       showVideo: ms.screen === true || ms.cam === true,
-      playAudio: true, // micrófono + audio de pantalla del peer
+      playAudio: true, // peer's microphone + screen audio
     });
   }
 

@@ -25,7 +25,7 @@ export default function ChannelSidebar() {
     const voiceChannels = channels.filter((c) => c.type === "voice");
     const categories = channels.filter((c) => c.type === "category");
     const memberList = members[currentServerId] || [];
-    // MANAGE_CHANNELS (bit 8) → mostrar controles de crear/editar/borrar
+    // MANAGE_CHANNELS (bit 8) → show create/edit/delete controls
     let canManage = false;
     try {
       canManage = (BigInt(serverDetail.permissions || "0") & (1n << 8n)) > 0n;
@@ -135,7 +135,7 @@ export default function ChannelSidebar() {
         </span>
       </div>
       <div className="sidebar-scroll">
-        {/* Acceso directo a amigos (siempre visible arriba) */}
+        {/* Shortcut to friends (always visible at the top) */}
         <div
           role="button"
           tabIndex={0}
@@ -160,9 +160,9 @@ export default function ChannelSidebar() {
         )}
         {dmChannels.map((c) => {
           const meta = useStore.getState().channelMeta[c.id];
-          // U-4 (ronda 4): además del meta en caché, usar los members que trae
-          // el propio canal (GET /api/channels y channel:added los incluyen)
-          // para mostrar el nombre desde el primer render, sin abrir el DM.
+          // U-4 (round 4): in addition to the cached meta, use the members that
+          // the channel itself brings (GET /api/channels and channel:added include
+          // them) to show the name from the first render, without opening the DM.
           const members = meta?.members || c.members;
           const other =
             c.type === "dm" && members?.length
@@ -193,7 +193,7 @@ export default function ChannelSidebar() {
                 {c.type === "dm" && <span className={`status-dot ${statusClass(online ? "online" : "offline")}`} />}
               </div>
               <span className="name">{name}</span>
-              {/* Grupos: el dueño puede renombrarlos/borrarlos (como Discord) */}
+              {/* Groups: the owner can rename/delete them (like Discord) */}
               {c.type === "group_dm" && c.ownerId === user?.id && (
                 <span className="chan-actions" onClick={(e) => e.stopPropagation()}>
                   <button title={t("Editar / borrar grupo")} onClick={() => openModal("channelEdit", { channel: c })}>✏️</button>
@@ -208,9 +208,9 @@ export default function ChannelSidebar() {
 }
 
 function ChannelRow({ channel, voice, active, onClick, canManage, onManage }) {
-  // R3-7 (ronda 3): los canales eran <div> clicable sin rol ni foco de
-  // teclado. role="button" + tabIndex + Enter/Espacio los hace operativos
-  // con teclado y visibles para lectores de pantalla.
+  // R3-7 (round 3): channels were clickable <div>s without a role or keyboard
+  // focus. role="button" + tabIndex + Enter/Space make them operable
+  // with a keyboard and visible to screen readers.
   const t = useT();
   return (
     <div
@@ -251,14 +251,14 @@ const headerBtnStyle = {
 function toggleVoice(channelId) {
   const st = useStore.getState();
   if (st.voiceChannelId === channelId) {
-    // U-2c: desconexión propia → sonido de «llamada terminada» (aunque estés solo)
+    // U-2c: own disconnect → «call ended» sound (even if you're alone)
     voiceManager.leave({ sound: true });
     useStore.setState({ voiceChannelId: null });
   } else {
-    // Ronda 4 (U-7): una sola llamada a la vez. Antes se podía estar en DOS
-    // canales de voz simultáneos (el manager guardaba un solo estado pero el
-    // servidor te consideraba en ambos). Al unirse a un canal nuevo, el
-    // anterior se termina primero.
+    // Round 4 (U-7): a single call at a time. Before you could be in TWO
+    // voice channels simultaneously (the manager kept a single state but the
+    // server considered you in both). When joining a new channel, the
+    // previous one is ended first.
     if (voiceManager.channelId) {
       voiceManager.leave();
       useStore.setState({ voiceChannelId: null });

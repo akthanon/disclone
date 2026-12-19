@@ -79,8 +79,8 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   SPEAK: true,
   VIDEO: true,
   CHANGE_STATUS: true,
-  // Como en Discord: cualquier miembro puede crear invites (clave para la
-  // UX de "compartir enlace y ya").
+  // Like Discord: any member can create invites (key to the "share a link
+  // and done" UX).
   CREATE_INVITE: true,
 };
 
@@ -93,10 +93,10 @@ export function permMapToBigInt(map) {
   return v;
 }
 
-// R2-1 (ronda 2): un permiso con valor `false` EXPLÍCITO en el mapa de un rol
-// es un DENY que gana a los grants de otros roles y del baseline. Antes los
-// `false` se ignoraban por completo (solo se sumaban los `true`), así que un
-// rol "sin VIEW_CHANNEL" no ocultaba nada.
+// R2-1 (round 2): a permission with an EXPLICIT `false` value in a role's map
+// is a DENY that beats grants from other roles and the baseline. Before, the
+// `false` values were ignored entirely (only `true` ones were summed), so a
+// role "without VIEW_CHANNEL" hid nothing.
 export function permMapToDenied(map) {
   let v = 0n;
   for (const [name, allowed] of Object.entries(map || {})) {

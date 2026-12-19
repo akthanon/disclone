@@ -11,9 +11,9 @@ import { disconnectUserSockets } from "../socket.js";
 
 const router = Router();
 
-// Pentest #18: la clave pública X25519 del dispositivo debe tener formato
-// base64 canónico de 32 bytes exactos (antes solo se pedía typeof+longitud,
-// se podía guardar basura irrecoverable que rompía los DMs E2E).
+// Pentest #18: the device's X25519 public key must have the canonical
+// base64 format of exactly 32 bytes (before only typeof+length were checked;
+// unrecoverable garbage could be stored, breaking E2E DMs).
 function isX25519PubB64(v) {
   if (typeof v !== "string" || !/^[A-Za-z0-9+/]{43}={0,1}$/.test(v)) return false;
   try {
@@ -60,8 +60,8 @@ router.patch("/me", requireAuth, (req, res) => {
   res.json({ user: rowToUser(row) });
 });
 
-// DELETE /api/users/me  (ELIMINAR CUENTA — requiere contraseña)
-// Rate-limit estricto: evita fuerza bruta de la contraseña de confirmación.
+// DELETE /api/users/me  (DELETE ACCOUNT — requires password)
+// Strict rate limit: prevents brute force of the confirmation password.
 const deleteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -70,16 +70,16 @@ const deleteLimiter = rateLimit({
   message: { error: "Demasiados intentos, espera 15 minutos" },
 });
 
-// R2-9 (ronda 2): el borrado de cuenta tiene un mapa opcional de
-// transferencias { servers: {serverId: nuevoOwnerId}, channels: {channelId:
-// nuevoOwnerId} } para grupos de los que el usuario es owner. Se VALIDA TODO
-// antes de mutar nada (si un destino no es válido → 400 y la cuenta sigue
-// intacta). Sin transfer explícita:
-//  - servidor propio → se ELIMINA (sin heir automático: Discord exige
-//    transferencia o borrado; antes se hereda "al más antiguo" en silencio);
-//  - group_dm propio → heir automático al miembro MÁS ANTIGUO o se borra si
-//    no queda nadie;
-//  - DM 1:1 / canal de servidor propio → owner_id = NULL.
+// R2-9 (round 2): account deletion has an optional map of
+// transfers { servers: {serverId: newOwnerId}, channels: {channelId:
+// newOwnerId} } for groups the user owns. EVERYTHING is VALIDATED
+// before mutating anything (if a destination is invalid → 400 and the account stays
+// intact). Without an explicit transfer:
+//  - own server → it is DELETED (no automatic heir: Discord requires
+//    transfer or deletion; before it was inherited "by the oldest" silently);
+//  - own group_dm → automatic heir to the OLDEST member or deleted if
+//    no one remains;
+//  - own 1:1 DM / server channel → owner_id = NULL.
 const DeleteSchema = z.object({
   password: z.string().min(1).max(128),
   transfers: z
@@ -102,7 +102,7 @@ router.delete("/me", requireAuth, deleteLimiter, async (req, res) => {
   const me = req.user.id;
   const transfers = parsed.data.transfers || { servers: {}, channels: {} };
 
-  // ---- VALIDACIÓN PREVIA (antes de tocar nada) ----
+  // ---- PRE-VALIDATION (before touching anything) ----
   for (const [sidStr, newOwnerId] of Object.entries(transfers.servers || {})) {
     const sid = Number(sidStr);
     const srv = db.prepare("SELECT * FROM servers WHERE id = ?").get(sid);
@@ -127,11 +127,11 @@ router.delete("/me", requireAuth, deleteLimiter, async (req, res) => {
   let io = null;
   try { io = req.app.get("io"); } catch {}
 
-  // 1) Desconectar todos sus sockets (limpieza de voz/presence vía el
-  //    handler disconnect de socket.js; los demás peers ven voice:peer-left).
+  // 1) Disconnect all their sockets (voice/presence cleanup via socket.js's
+  //    disconnect handler; the other peers see voice:peer-left).
   disconnectUserSockets(io, me);
 
-  // 2) Mis mensajes (con sus adjuntos en disco) y reacciones.
+  // 2) My messages (with their attachments on disk) and reactions.
   const myMsgs = db.prepare("SELECT id FROM messages WHERE author_id = ?").all(me);
   for (const m of myMsgs) {
     const atts = db.prepare("SELECT url FROM attachments WHERE message_id = ?").all(m.id);
@@ -139,25 +139,25 @@ router.delete("/me", requireAuth, deleteLimiter, async (req, res) => {
     db.prepare("DELETE FROM messages WHERE id = ?").run(m.id); // cascade: attachments, reactions
   }
 
-  // 3) Archivo de avatar.
+  // 3) Avatar file.
   if (row.avatar_url) unlinkUploadFile(row.avatar_url);
 
-  // 4) Servidores: transfers explícitas primero…
+  // 4) Servers: explicit transfers first…
   for (const [sidStr, newOwnerId] of Object.entries(transfers.servers || {})) {
     db.prepare("UPDATE servers SET owner_id = ? WHERE id = ?").run(newOwnerId, Number(sidStr));
   }
-  // …y los que quedan (sin transfer) se ELIMINAN con sus archivos.
+  // …and the ones left (no transfer) are DELETED with their files.
   const owned = db.prepare("SELECT id FROM servers WHERE owner_id = ?").all(me);
   for (const s of owned) {
     const memberIds = db
       .prepare("SELECT user_id FROM server_members WHERE server_id = ?")
       .all(s.id)
       .map((r) => r.user_id);
-    deleteServerWithFiles(s.id); // cascade: canales, roles, miembros, invites, baneos
+    deleteServerWithFiles(s.id); // cascade: channels, roles, members, invites, bans
     if (io) for (const uid of memberIds) io.to(`user:${uid}`).emit("server:deleted", { serverId: s.id });
   }
 
-  // 5) Grupos (group_dm) de los que soy owner:
+  // 5) Groups (group_dm) I own:
   const myGroups = db
     .prepare("SELECT * FROM channels WHERE type = 'group_dm' AND owner_id = ?")
     .all(me);
@@ -167,8 +167,8 @@ router.delete("/me", requireAuth, deleteLimiter, async (req, res) => {
       db.prepare("UPDATE channels SET owner_id = ? WHERE id = ?").run(explicit, g.id);
       continue;
     }
-    // Sin transfer: heir automático al miembro MÁS ANTIGUO que quede (yo
-    // todavía estoy como miembro; se excluye).
+    // No transfer: automatic heir to the OLDEST member remaining (I am
+    // still a member; excluded).
     const heir = db
       .prepare(
         `SELECT user_id FROM channel_members WHERE channel_id = ? AND user_id != ?
@@ -176,34 +176,34 @@ router.delete("/me", requireAuth, deleteLimiter, async (req, res) => {
       )
       .get(g.id, me);
     if (heir) db.prepare("UPDATE channels SET owner_id = ? WHERE id = ?").run(heir.user_id, g.id);
-    else deleteChannelWithFiles(g.id); // grupo sin nadie más → desaparece
+    else deleteChannelWithFiles(g.id); // group with no one else → disappears
   }
-  // DMs 1:1 y canales de servidor cuya propiedad era mía → NULL (el canal
-  // sigue existiendo para el resto de miembros; CASCADE borrará mi
-  // pertenencia al eliminar la fila de users).
+  // 1:1 DMs and server channels whose ownership was mine → NULL (the channel
+  // keeps existing for the rest of the members; CASCADE will delete my
+  // membership when the users row is removed).
   db.prepare("UPDATE channels SET owner_id = NULL WHERE owner_id = ? AND type != 'group_dm'").run(me);
 
-  // 6) Invites que creé.
+  // 6) Invites I created.
   db.prepare("DELETE FROM invites WHERE creator_id = ?").run(me);
 
-  // 7) La fila del usuario. El FK ON DELETE CASCADE borra en cascada:
+  // 7) The user row. The FK ON DELETE CASCADE deletes in cascade:
   //    refresh_tokens, server_members, channel_members, read_states,
-  //    friendships, reactions y user_device_keys (R3-1: claves por
-  //    dispositivo) — los propios ya borrados arriba.
+  //    friendships, reactions and user_device_keys (R3-1: per-
+  //    device keys) — the user's own were already deleted above.
   db.prepare("DELETE FROM users WHERE id = ?").run(me);
 
   res.json({ ok: true });
 });
 
-// R2-10 (ronda 2): en LIKE, `%` y `_` son comodines. Una búsqueda sin escapar
-// de "100%" coincidía con TODO y "a_b" coincidía con "axb" (resultados
-// erróneos y enumeración de usuarios). Se escapan \, % y _ y se declara
-// ESCAPE '\' (la columna se colaciona NOCASE explícitamente).
+// R2-10 (round 2): in LIKE, `%` and `_` are wildcards. A search without
+// escaping "100%" matched EVERYTHING and "a_b" matched "axb" (wrong
+// results and user enumeration). \, % and _ are escaped and
+// ESCAPE '\' is declared (the column is collated NOCASE explicitly).
 function escapeLike(s) {
   return s.replace(/[\\%_]/g, "\\$&");
 }
 
-// GET /api/users/search?q=...  (búsqueda global; se define ANTES de /:id)
+// GET /api/users/search?q=...  (global search; defined BEFORE /:id)
 router.get("/search", requireAuth, (req, res) => {
   const q = String(req.query.q || "").trim().slice(0, 64);
   if (q.length < 2) return res.json({ users: [] });
@@ -220,8 +220,8 @@ router.get("/search", requireAuth, (req, res) => {
   const users = rows
     .filter((u) => u.id !== me)
     .map((u) => {
-      // Pentest #5: rowToPublic desde el principio (antes se hacía rowToUser
-      // y se borraba el email a posteriori; ahora simplemente no existe).
+      // Pentest #5: rowToPublic from the start (before, rowToUser was used
+      // and the email was removed afterwards; now it simply does not exist).
       const pub = rowToPublic(u);
       const f = db
         .prepare(
@@ -238,9 +238,9 @@ router.get("/search", requireAuth, (req, res) => {
 router.get("/:id", requireAuth, (req, res) => {
   const row = db.prepare("SELECT * FROM users WHERE id = ?").get(req.params.id);
   if (!row) return res.status(404).json({ error: "Usuario no encontrado" });
-  // Pentest #5: perfil público SIN email (antes se exponía el email de
-  // cualquier usuario enumerando ids secuenciales). Solo /users/me devuelve
-  // el email propio.
+  // Pentest #5: public profile WITHOUT email (before, any user's email was
+  // exposed by enumerating sequential ids). Only /users/me returns
+  // the user's own email.
   res.json({ user: rowToPublic(row) });
 });
 
@@ -249,15 +249,15 @@ const KeySchema = z.object({
   publicKey: z.string().refine(isX25519PubB64, {
     message: "publicKey debe ser una clave X25519 en base64 canónico (32 bytes)",
   }),
-  // R3-1: identificador estable del dispositivo (lo genera el cliente).
-  // Sin él se guarda solo la clave principal (compatibilidad con clientes
-  // antiguos); con él, además se registra/renueva la clave DE ESE dispositivo
-  // en user_device_keys (upsert), permitiendo varias claves por usuario.
+  // R3-1: stable device identifier (generated by the client).
+  // Without it only the main key is stored (compatibility with old
+  // clients); with it, the key OF THAT DEVICE is also registered/renewed
+  // in user_device_keys (upsert), allowing several keys per user.
   deviceId: z.string().min(1).max(128).regex(/^[A-Za-z0-9._-]+$/).optional(),
 });
 router.put("/me/key", requireAuth, (req, res) => {
-  // Pentest #18: se validaba solo typeof+longitud mínima; cualquier cadena
-  // de ≥10 caracteres se guardaba y rompía los DMs E2E de forma silenciosa.
+  // Pentest #18: only typeof+minimum length were validated; any string
+  // of ≥10 characters was stored and silently broke E2E DMs.
   const parsed = KeySchema.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
   db.prepare("UPDATE users SET public_key = ? WHERE id = ?").run(parsed.data.publicKey, req.user.id);
@@ -281,7 +281,7 @@ export function makeAvatarRouter(upload, errorHandler) {
     (req, res) => {
       if (!req.file) return res.status(400).json({ error: "Archivo requerido" });
       const url = `/uploads/avatars/${req.file.filename}`;
-      // borra el avatar anterior para no dejar huérfanos en disco
+      // deletes the previous avatar to avoid orphans on disk
       const prev = db.prepare("SELECT avatar_url FROM users WHERE id = ?").get(req.user.id);
       if (prev?.avatar_url) unlinkUploadFile(prev.avatar_url);
       db.prepare("UPDATE users SET avatar_url = ? WHERE id = ?").run(url, req.user.id);

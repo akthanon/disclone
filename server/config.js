@@ -22,9 +22,9 @@ export const config = {
     accessTtl: "15m",
     refreshTtl: "30d",
   },
-  // Pentest #13: clave DEDICADA para el cifrado en reposo de mensajes,
-  // independiente del secreto JWT (antes se derivaba de él: rotar el JWT
-  // ilegible todo el histórico, y filtrarlo descifraba todos los canales).
+  // Pentest #13: DEDICATED key for at-rest encryption of messages,
+  // independent from the JWT secret (it used to be derived from it: rotating
+  // the JWT made the whole history unreadable, and leaking it decrypted every channel).
   channelKeySecret: process.env.CHANNEL_KEY_SECRET || "dev_channel_key_secret",
   uploadDir: path.join(__dirname, "uploads"),
   clientDist: path.resolve(__dirname, process.env.CLIENT_DIST || "../client/dist"),

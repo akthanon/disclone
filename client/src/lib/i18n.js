@@ -1,19 +1,20 @@
-// U-10 (ronda 4): i18n mínimo es/en.
+// U-10 (round 4): minimal es/en i18n.
 //
-// Estrategia:
-//  - CADENAS ESTÁTICAS: la clave ES el texto fuente en español. El diccionario
-//    `en` solo contiene traducciones; lo que falte cae al key → la UI nunca
-//    se queda en blanco y el español (fuente) es siempre idéntico al original.
-//  - CADENAS DINÁMICAS: claves semánticas con placeholders {vars}, presentes
-//    en AMBOS diccionarios (es + en).
+// Strategy:
+//  - STATIC STRINGS: the key IS the source text in Spanish. The `en`
+//    dictionary only contains translations; anything missing falls back to
+//    the key → the UI never goes blank and the Spanish (source) is always
+//    identical to the original.
+//  - DYNAMIC STRINGS: semantic keys with {vars} placeholders, present in
+//    BOTH dictionaries (es + en).
 //
-// El idioma por defecto se detecta del navegador (navigator.language); la
-// elección del usuario se persiste en localStorage (disclone:ui:lang).
+// The default language is detected from the browser (navigator.language);
+// the user's choice is persisted in localStorage (disclone:ui:lang).
 
 export const LANG_KEY = "disclone:ui:lang";
 
-// ---- claves semánticas (dinámicas) — plantilla ES ----
-// (están también en el diccionario "en" más abajo)
+// ---- semantic keys (dynamic) — ES template ----
+// (they are also in the "en" dictionary below)
 const esTemplates = {
   "rail.server": "Servidor {name}",
   "serverMenuAria": "Menú del servidor {name}",
@@ -98,8 +99,8 @@ const esTemplates = {
 
 // ---- diccionario EN (traducciones) ----
 const en = {
-  ...esTemplates, // plantillas ES presentes también como fallback "en"? NO —
-  // (se sobreescriben abajo con las versiones inglesas)
+  ...esTemplates, // ES templates also present as an "en" fallback? NO —
+  // (they are overwritten below with the English versions)
   "rail.server": "Server {name}",
   "serverMenuAria": "Server menu for {name}",
   "rail.badge1": "Friends: {n} pending request",
@@ -153,10 +154,10 @@ const en = {
   "friendsNoFriendText3": " tab.",
   "joinHelp1": "The server owner generates it in ",
   "joinHelp2": ". It's 8 characters —",
-  // B6 (QA 2026-12-18): antes decía " not the username nor the server name."
-  // → al concatenarse tras el fragmento EN de « it's not the username» el
-  // texto renderizado duplicaba «not the username». Ahora refleja la
-  // estructura ES ("…ni el nombre del servidor.").
+  // B6 (QA 2026-12-18): it used to say " not the username nor the server name."
+  // → when concatenated after the EN fragment « it's not the username» the
+  // rendered text duplicated «not the username». Now it reflects the ES
+  // structure ("…ni el nombre del servidor.").
   "joinHelp3": " nor the server name.",
   "serverSettingsPre": "Settings for ",
   "deleteServerDesc": "This permanently deletes {name}, all its channels, messages, roles, invites and members. This action cannot be undone.",
@@ -197,7 +198,7 @@ const en = {
   "Salir de pantalla completa (Esc)": "Exit full screen (Esc)",
   "userFallback": "Usuario {id}",
 
-  // ---- cadenas estáticas (clave = fuente ES → traducción EN) ----
+  // ---- static strings (key = ES source → EN translation) ----
   // AuthPage
   "Bienvenido de vuelta": "Welcome back!",
   "Crear una cuenta": "Create an account",
@@ -236,13 +237,13 @@ const en = {
   // UserPanel
   "Silenciar": "Mute",
   "Activar micrófono": "Unmute",
-  // VoiceConnectBar (títulos de botones)
+  // VoiceConnectBar (button titles)
   "Apagar cámara": "Turn camera off",
   "Encender cámara": "Turn camera on",
   "Dejar de compartir": "Stop sharing",
   "Compartir pantalla": "Share screen",
   "Invite": "Invite",
-  // store: toasts de eventos en tiempo real (plantillas semánticas)
+  // store: real-time event toasts (semantic templates)
   "joinSrvToast": "✅ Te uniste al servidor \"{name}\"",
   "invalidInviteToast": "Invite inválido o caducado",
   "addedToSrvToast": "🏠 {by} te añadió al servidor \"{name}\"",
@@ -300,7 +301,7 @@ const en = {
   "+ Añadir amigo": "+ Add friend",
   "💬 Mensaje": "💬 Message",
   "Eliminar amigo": "Remove friend",
-  // Modales
+  // Modals
   "Crear un servidor": "Create a server",
   "Nombre del servidor": "Server name",
   "Crear": "Create",
@@ -391,7 +392,7 @@ const en = {
   "Tu contraseña": "Your password",
   "Volver": "Back",
   "No se pudo eliminar la cuenta": "Could not delete the account",
-  // Voz
+  // Voice
   "Voz conectada": "Voice connected",
   "Solo tú": "Just you",
   "Desconectar": "Disconnect",
@@ -400,11 +401,11 @@ const en = {
   "Arrastra para redimensionar": "Drag to resize",
   "Cargando Disclone…": "Loading Disclone…",
   "Doble clic o ⛶ para pantalla completa": "Double-click or ⛶ for fullscreen",
-  // U-10 (selector de idioma)
+  // U-10 (language selector)
   "Idioma": "Language",
   "Elige el idioma de la interfaz.": "Choose the interface language.",
   "El idioma por defecto es el del navegador; tu elección se guarda en este dispositivo.": "The default language follows your browser; your choice is saved on this device.",
-  // QA 2026-12-18 (B1 UI + A1-A5 + P2-12): fijados, accesibilidad y E2E.
+  // QA 2026-12-18 (B1 UI + A1-A5 + P2-12): pinned messages, accessibility and E2E.
   "Saltar al contenido": "Skip to content",
   "Mensaje fijado": "Pinned message",
   "Mensajes fijados": "Pinned messages",
@@ -422,9 +423,9 @@ const dicts = { es: esTemplates, en };
 
 export function translate(lang, key, vars) {
   const l = lang === "en" ? "en" : "es";
-  // es: claves estáticas caen al key (que ES la fuente en español); claves
-  // semánticas están en esTemplates. en: traducciones; lo no traducido cae
-  // al key (español) en vez de quedar en blanco.
+  // es: static keys fall back to the key (which IS the Spanish source);
+  // semantic keys are in esTemplates. en: translations; anything untranslated
+  // falls back to the key (Spanish) instead of going blank.
   let s = dicts[l][key];
   if (s === undefined) s = key;
   if (vars) {
@@ -450,10 +451,10 @@ export function persistLang(l) {
   try { localStorage.setItem(LANG_KEY, l === "en" ? "en" : "es"); } catch {}
 }
 
-// ---- B7 (QA 2026-12-18): errores del servidor → EN ----
-// El servidor devuelve mensajes de NEGOCIO en español (tras el fix de Zod).
-// Con la UI en EN se traducen las cadenas conocidas; lo desconocido se deja
-// tal cual (español legible antes que jerga técnica o un string en blanco).
+// ---- B7 (QA 2026-12-18): server errors → EN ----
+// The server returns BUSINESS messages in Spanish (after the Zod fix).
+// With the UI in EN, known strings are translated; unknown ones are left
+// as-is (readable Spanish beats technical jargon or a blank string).
 export const SERVER_ERRORS_EN = {
   "Archivo requerido": "File required",
   "Canal no encontrado": "Channel not found",
@@ -569,7 +570,7 @@ export const SERVER_ERRORS_EN = {
   "El total subido supera el límite": "Total upload exceeds the limit",
 };
 
-// Traduce un mensaje de error del servidor según el idioma activo.
+// Translates a server error message according to the active language.
 export function tServerError(msg) {
   if (typeof msg !== "string" || !msg) return msg;
   let lang = "es";

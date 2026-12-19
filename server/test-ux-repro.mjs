@@ -1,4 +1,4 @@
-// DIAGNÓSTICO UX v7: join de voz tras reload — consola, websocket frames, errores
+// UX DIAGNOSTIC v7: voice join after reload — console, websocket frames, errors
 import { chromium } from "playwright";
 
 const BASE = "https://localhost:4000";

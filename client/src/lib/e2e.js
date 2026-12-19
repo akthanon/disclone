@@ -5,14 +5,14 @@
 
 const PRIV_KEY = "disclone:privkey"; // JWK of the X25519 private key
 const PUB_KEY = "disclone:pubkey"; // raw base64 of the X25519 public key
-// R3-1 (ronda 3): identificador ESTABLE del dispositivo/navegador. Se registra
-// en el servidor junto con la clave pública (PUT /users/me/key {deviceId}) en
-// la tabla user_device_keys, de modo que un mismo usuario puede tener varias
-// claves (una por dispositivo) y rotar una NO rompe la recepción en las demás.
+// R3-1 (round 3): STABLE identifier of the device/browser. It is registered
+// on the server along with the public key (PUT /users/me/key {deviceId}) in
+// the user_device_keys table, so the same user can have several keys (one
+// per device) and rotating one does NOT break reception on the others.
 const DEVICE_ID = "disclone:deviceid";
 
-// Devuelve (y si hace falta crea) el id estable de este dispositivo: 32 chars
-// hex aleatorios. Persiste entre sesiones del mismo navegador.
+// Returns (and creates if needed) this device's stable id: 32 random hex
+// chars. Persists across sessions of the same browser.
 export function getDeviceId() {
   let id = null;
   try { id = localStorage.getItem(DEVICE_ID); } catch {}
@@ -31,10 +31,10 @@ function b64encode(buf) {
   return btoa(bin);
 }
 function b64decode(b64) {
-  // ⚠️ Acepta base64 canónico Y base64url (con/sin padding). El servidor
-  // genera claves de respaldo con libsodium (sodium.to_base64 → base64url
-  // SIN padding, con "-" y "_"); atob a secas lanzaba InvalidCharacterError
-  // y los MD 1:1 no podían cifrarse nunca desde el navegador.
+  // ⚠️ Accepts canonical base64 AND base64url (with/without padding). The
+  // server generates backup keys with libsodium (sodium.to_base64 → base64url
+  // WITHOUT padding, with "-" and "_"); plain atob threw InvalidCharacterError
+  // and 1:1 DMs could never be encrypted from the browser.
   let s = String(b64).replace(/-/g, "+").replace(/_/g, "/");
   while (s.length % 4 !== 0) s += "=";
   const bin = atob(s);
@@ -53,12 +53,12 @@ export async function ensureDeviceKey() {
   const storedPub = localStorage.getItem(PUB_KEY);
   if (storedPriv && storedPub) {
     cachedPub = storedPub;
-    // Restaura también la clave privada en caché (antes quedaba null y se
-    // re-importaba el JWK en cada cifrado/descifrado).
+    // Also restores the private key in cache (before it stayed null and the
+    // JWK was re-imported on every encrypt/decrypt).
     try {
       cachedPriv = await crypto.subtle.importKey("jwk", JSON.parse(storedPriv), { name: "X25519" }, true, ["deriveBits"]);
     } catch {
-      cachedPriv = null; // importMyPrivateKey() la recuperará o propagará el error
+      cachedPriv = null; // importMyPrivateKey() will recover it or propagate the error
     }
     return cachedPub;
   }
@@ -93,16 +93,16 @@ async function deriveDmKey(peerPubB64) {
   return deriveKeyFromPrivAndPub(myPriv, peerPubB64);
 }
 
-// Deriva la clave AES-GCM a partir de (mi clave privada, la pública del emisor).
-// X25519 es simétrico: X25519(miPriv, suPub) === X25519(suPriv, miPub).
+// Derives the AES-GCM key from (my private key, the sender's public key).
+// X25519 is symmetric: X25519(myPriv, theirPub) === X25519(theirPriv, myPub).
 async function deriveKeyFromPrivAndPub(myPriv, peerPubB64) {
   const peerPub = await importPeerPublicKey(peerPubB64);
-  // ⚠️ Compatibilidad ECDH/X25519 entre navegadores:
-  //  - Chromium ≥133 exige que la operación use el nombre de la curva
-  //    ({name:"X25519"}); con {name:"ECDH"} lanza InvalidAccessError
-  //    "key.algorithm does not match that of operation" → los MD no cifraban.
-  //  - Otros motores (y Chromium antiguos) usan {name:"ECDH"}.
-  // Estrategia: probamos ECDH y, si falla por algoritmo, reintentamos X25519.
+  // ⚠️ ECDH/X25519 compatibility across browsers:
+  //  - Chromium ≥133 requires the operation to use the curve name
+  //    ({name:"X25519"}); with {name:"ECDH"} it throws InvalidAccessError
+  //    "key.algorithm does not match that of operation" → DMs didn't encrypt.
+  //  - Other engines (and older Chromium) use {name:"ECDH"}.
+  // Strategy: try ECDH and, if it fails on the algorithm, retry with X25519.
   const secret = await deriveBitsCompat(myPriv, peerPub);
   // The X25519 shared secret is 32 high-entropy bytes -> use directly as AES-256 key.
   return crypto.subtle.importKey("raw", secret, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
@@ -119,8 +119,8 @@ async function deriveBitsCompat(myPriv, peerPub) {
       return await crypto.subtle.deriveBits(alg, myPriv, 256);
     } catch (e) {
       lastErr = e;
-      // Solo tiene sentido reintentar con otro nombre si el motor rechazó
-      // el algoritmo (no un error de datos, p.ej. clave inválida).
+      // It only makes sense to retry with another name if the engine rejected
+      // the algorithm (not a data error, e.g. invalid key).
       if (e && e.name !== "InvalidAccessError" && e.name !== "NotSupportedError") throw e;
     }
   }
@@ -145,19 +145,19 @@ export async function decryptDm(ciphertextB64, ivB64, peerPubB64) {
   return new TextDecoder().decode(pt);
 }
 
-// ---------- R3-1 (ronda 3): formato v2 con SELLOS por dispositivo ----------
-// El pentest encontró que rotar la clave del perfil (o entrar desde otro
-// dispositivo) dejaba los MD antiguos sin poder descifrarse: se cifraba contra
-// UNA única clave (la del perfil en ese momento). Ahora el emisor cifra el
-// texto contra TODAS las claves de dispositivo conocidas del destinatario y
-// guarda un JSON de sellos:
-//   [ { k: <clave del dispositivo destinatario>, s: <clave pública del emisor>,
+// ---------- R3-1 (round 3): v2 format with PER-DEVICE SEALS ----------
+// The pentest found that rotating the profile key (or signing in from another
+// device) left old DMs undecryptable: text was encrypted against ONE single
+// key (the profile's at that moment). Now the sender encrypts the text
+// against ALL of the recipient's known device keys and stores a JSON of
+// seals:
+//   [ { k: <recipient device key>, s: <sender public key>,
 //       ct: <AES-GCM ciphertext b64>, iv: <nonce b64> }, ... ]
-// El receptor deriva el secreto con (su private key, seal.s) — X25519 es
-// simétrico — e intenta descifrar sello a sello. Así:
-//  - cada dispositivo del destinatario puede descifrar lo que le tocara;
-//  - rotar clave en un dispositivo no rompe los demás;
-//  - el mensaje sigue siendo ilegible para el servidor.
+// The receiver derives the secret with (their private key, seal.s) — X25519 is
+// symmetric — and tries to decrypt seal by seal. This way:
+//  - each of the recipient's devices can decrypt what was meant for it;
+//  - rotating a key on one device doesn't break the others;
+//  - the message stays unreadable to the server.
 export async function encryptDmV2(plaintext, peerPubKeys) {
   const myPub = await ensureDeviceKey();
   const myPriv = await importMyPrivateKey();
@@ -174,10 +174,10 @@ export async function encryptDmV2(plaintext, peerPubKeys) {
   return JSON.stringify(seals);
 }
 
-// Descifra un mensaje de DM en cualquiera de los dos formatos:
-//  - v2 (JSON de sellos, empieza por "["): intenta cada sello con (miPriv, s).
-//  - v1 (ciphertext único histórico): prueba todas las claves conocidas del
-//    emisor hasta que una empareje (compatibilidad hacia atrás).
+// Decrypts a DM message in either of the two formats:
+//  - v2 (JSON of seals, starts with "["): tries each seal with (myPriv, s).
+//  - v1 (legacy single ciphertext): tries all of the sender's known keys
+//    until one matches (backward compatibility).
 export async function decryptDmMessage(contentB64, nonceB64, peerKeys = []) {
   const trimmed = String(contentB64 || "").trim();
   if (trimmed.startsWith("[")) {
@@ -188,14 +188,14 @@ export async function decryptDmMessage(contentB64, nonceB64, peerKeys = []) {
       let lastErr = null;
       for (const seal of seals) {
         if (!seal || !seal.s || !seal.ct || !seal.iv) continue;
-        // Claves candidatas: primero seal.s (caso estándar — el receptor
-        // descifra con su private key + la pública del emisor). Después,
-        // FALLBACK con las claves conocidas de la conversación (peerKeys):
-        // permite al EMISOR descifrar sus propios mensajes del historial,
-        // que se cifraron con ECDH(su private, clave del receptor) y esa
-        // clave del receptor está en peerKeys. Sin esto (bug usuario
-        // 2026-12-18) el emisor veía "🔒 [no se pudo descifrar]" en sus
-        // propios mensajes nada más recargar la página.
+        // Candidate keys: first seal.s (standard case — the receiver
+        // decrypts with their private key + the sender's public key). Then,
+        // FALLBACK with the conversation's known keys (peerKeys): it lets the
+        // SENDER decrypt their own messages from the history, which were
+        // encrypted with ECDH(their private, recipient's key) and that
+        // recipient key is in peerKeys. Without this (user bug 2026-12-18)
+        // the sender saw "🔒 [no se pudo descifrar]" on their own messages
+        // right after reloading the page.
         const candidates = [seal.s];
         for (const k of peerKeys || []) {
           if (k && k !== seal.s && !candidates.includes(k)) candidates.push(k);
@@ -210,14 +210,14 @@ export async function decryptDmMessage(contentB64, nonceB64, peerKeys = []) {
             );
             return new TextDecoder().decode(pt);
           } catch (e) {
-            lastErr = e; // sello de otro dispositivo u otra clave: seguimos
+            lastErr = e; // seal from another device or another key: continue
           }
         }
       }
       throw lastErr || new Error("sellos v2 sin clave utilizable");
     }
   }
-  // v1: ciphertext único + la nonce guardada en el mensaje
+  // v1: single ciphertext + the nonce stored in the message
   let lastErr = new Error("v1: sin claves del emisor para probar");
   for (const k of peerKeys || []) {
     if (!k) continue;
@@ -234,9 +234,9 @@ export function getDevicePublicKey() {
   return localStorage.getItem(PUB_KEY);
 }
 
-// R3-8 (ronda 3): huella visual de una clave pública (primeros 16 hex de
-// SHA-256, agrupados de 4 en 4). Se muestra en Configuración → Seguridad
-// para que el usuario pueda verificar claves de forma manual.
+// R3-8 (round 3): visual fingerprint of a public key (first 16 hex chars of
+// SHA-256, grouped 4 by 4). Shown in Settings → Security so the user can
+// verify keys manually.
 export async function keyFingerprint(pubB64) {
   const bytes = b64decode(pubB64);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -244,9 +244,9 @@ export async function keyFingerprint(pubB64) {
   return hex.slice(0, 16).replace(/(.{4})/g, "$1 ").trim().toUpperCase();
 }
 
-// Borra la clave del dispositivo ( memoria y localStorage ). Se usa al
-// ELIMINAR la cuenta: una sesión nueva en el mismo dispositivo debe partir
-// de cero (la clave vieja ya no pertenece a nadie).
+// Deletes the device key (in memory and localStorage). Used when
+// DELETING the account: a new session on the same device must start
+// from scratch (the old key no longer belongs to anyone).
 export function resetDeviceKeyCache() {
   cachedPriv = null;
   cachedPub = null;

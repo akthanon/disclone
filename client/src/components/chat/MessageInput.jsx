@@ -5,8 +5,8 @@ import useT from "../../lib/useT.js";
 
 const EMOJIS = ["😀","😂","🥲","😍","🤩","😎","🤔","😴","😭","😤","👍","👎","👏","🙌","🔥","✨","🎉","❤️","💜","💯","🚀","👀","🙏","💪"];
 
-// DEBE coincidir con la whitelist del servidor (server/lib/upload.js):
-// validar aquí da feedback inmediato; el servidor vuelve a validarlo siempre.
+// MUST match the server whitelist (server/lib/upload.js):
+// validating here gives immediate feedback; the server always re-validates.
 const ALLOWED_MIMES = new Set([
   "image/png", "image/jpeg", "image/gif", "image/webp",
   "video/mp4", "video/webm", "video/quicktime",
@@ -17,7 +17,7 @@ const ALLOWED_MIMES = new Set([
   "application/zip",
 ]);
 const MAX_FILES = 10;
-const MAX_SIZE = 25 * 1024 * 1024; // 25 MB, igual que el servidor
+const MAX_SIZE = 25 * 1024 * 1024; // 25 MB, same as the server
 const ACCEPT = [...ALLOWED_MIMES].join(",");
 
 export default function MessageInput() {
@@ -50,7 +50,7 @@ export default function MessageInput() {
     setShowEmoji(false);
   }, [currentChannelId]);
 
-  // cleanup de object URLs al desmontar
+  // cleanup of object URLs on unmount
   useEffect(() => () => {
     filesRef.current.forEach((x) => x.previewUrl && URL.revokeObjectURL(x.previewUrl));
   }, []);
@@ -101,7 +101,7 @@ export default function MessageInput() {
     if (accepted.length) {
       setFiles((prev) => {
         const next = [...prev, ...accepted];
-        // límite estilo Discord: máx. 10 archivos (libera las previews descartadas)
+        // Discord-style limit: max. 10 files (releases the discarded previews)
         while (next.length > MAX_FILES) {
           const removed = next.pop();
           if (removed.previewUrl) URL.revokeObjectURL(removed.previewUrl);
@@ -126,8 +126,8 @@ export default function MessageInput() {
     setSending(true);
     try {
       if (files.length > 0) {
-        // TODOS los archivos + el caption en UN solo mensaje (como Discord).
-        // Antes: un mensaje por archivo y el texto solo iba con el primero.
+        // ALL files + the caption in ONE single message (like Discord).
+        // Before: one message per file and the text only went with the first.
         await sendFiles(files.map((x) => x.file), content);
         files.forEach((x) => x.previewUrl && URL.revokeObjectURL(x.previewUrl));
       } else {
@@ -161,8 +161,8 @@ export default function MessageInput() {
 
   if (!currentChannel || !currentChannelId) return null;
   const isDm = currentChannel.type === "dm" || currentChannel.type === "group_dm";
-  // ⚠️ Antes el placeholder de MD mostraba TU propio username (user?.username)
-  // en vez del del destinatario. En grupo se muestra el nombre del grupo.
+  // ⚠️ Before, the DM placeholder showed YOUR own username (user?.username)
+  // instead of the recipient's. In groups the group name is shown.
   const peer = channelMeta?.members?.find((m) => m.id !== user?.id);
   const placeholder = isDm
     ? currentChannel.type === "dm"

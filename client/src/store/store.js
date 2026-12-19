@@ -7,18 +7,18 @@ import voiceManager from "../lib/voice.js";
 import { detectLang, persistLang, translate } from "../lib/i18n.js";
 
 // cache of DM peer public keys: channelId -> [publicKeyB64, ...]
-// R3-1 (ronda 3): ya no es UNA clave sino el conjunto de claves conocidas de
-// los miembros del DM (una por dispositivo + la principal del perfil). Los
-// sellos v2 se cifran contra TODAS; el descifrado v1 histórico prueba todas.
+// R3-1 (round 3): it is no longer ONE key but the set of known keys of the
+// DM members (one per device + the profile's main one). The v2 seals are
+// encrypted against ALL of them; the legacy v1 decryption tries all of them.
 const dmPeerKeys = {};
-// R3-1: timestamp del último fetch de meta por canal DM — permite re-coger
-// claves nuevas si el peer registró otro dispositivo hace un momento.
+// R3-1: timestamp of the last meta fetch per DM channel — allows re-picking
+// up new keys if the peer registered another device a moment ago.
 const dmMetaTs = {};
 const DM_META_TTL_MS = 30_000;
 
-// R3-10 (ronda 3): persistir la última vista (servidor+canal, o DM) para que
-// al recargar la app el usuario vuelva DONDE estaba, en vez de saltar siempre
-// al primer servidor/canal (la UI "reiniciaba" la vista en cada carga).
+// R3-10 (round 3): persist the last view (server+channel, or DM) so that on
+// reload the user goes back WHERE they were, instead of always jumping to
+// the first server/channel (the UI "reset" the view on every load).
 const VIEW_KEY = "disclone:ui:view";
 function saveView(view) {
   try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch {}
@@ -27,8 +27,8 @@ function readView() {
   try { return JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch { return null; }
 }
 
-// Reúne todas las claves públicas conocidas de la lista de miembros de un DM
-// (R3-1). `excludeUserId` permite quedárse solo las del peer (al cifrar).
+// Gathers all known public keys from the member list of a DM (R3-1).
+// `excludeUserId` keeps only the peer's ones (when encrypting).
 function collectPeerKeys(members, excludeUserId = null) {
   const keys = [];
   for (const m of members || []) {
@@ -43,13 +43,13 @@ function collectPeerKeys(members, excludeUserId = null) {
   return keys;
 }
 
-// Inverso de collectPeerKeys: SOLO las claves del usuario indicado (las
-// mías). Bug usuario 2026-12-18: los MD se sellaban sólo contra las claves
-// del destinatario → al recargar, el emisor no podía descifrar sus propios
-// mensajes ("🔒 [no se pudo descifrar]"). Al enviar, además de las claves
-// del peer se sella UNA COPIA contra mis propias claves públicas, de modo
-// que mis mensajes del historial quedan legibles para mí en cualquier
-// dispositivo (ECDH(miPriv, miPub) es reproducible sólo con mi clave).
+// Inverse of collectPeerKeys: ONLY the indicated user's keys (mine).
+// User bug 2026-12-18: DMs were sealed only against the recipient's keys →
+// on reload, the sender could not decrypt their own messages
+// ("🔒 [no se pudo descifrar]"). When sending, in addition to the peer's
+// keys ONE COPY is sealed against my own public keys, so my messages from
+// the history stay readable for me on any device (ECDH(myPriv, myPub) is
+// reproducible with my key alone).
 function collectOwnKeys(members, userId) {
   const keys = [];
   for (const m of members || []) {
@@ -64,21 +64,21 @@ function collectOwnKeys(members, userId) {
   return keys;
 }
 
-// Añade un mensaje al historial de un canal EVITANDO duplicados. El emisor
-// recibe su propio `message:new` por socket, que puede llegar ANTES de la
-// respuesta HTTP del POST → sin esta comprobación el mensaje aparecía DOS
-// veces hasta recargar la página (bug reportado por el usuario, UX 2026-12).
+// Appends a message to a channel's history AVOIDING duplicates. The sender
+// receives their own `message:new` over the socket, which may arrive BEFORE
+// the POST's HTTP response → without this check the message appeared TWICE
+// until reloading the page (bug reported by the user, UX 2026-12).
 function appendMessageUnique(set, get, channelId, msg) {
   const msgs = get().messages;
   const list = msgs[channelId] || [];
   const i = list.findIndex((m) => m.id === msg.id);
   if (i >= 0) {
-    // R3-1 (ronda 3): el eco v2 del emisor llega por socket ANTES de la
-    // respuesta HTTP y NO es descifrable por el propio emisor (el sello se
-    // cifra contra las claves del DESTINATARIO; ECDH(A_priv, A_pub) ≠ el
-    // secreto del DM). El socket añade entonces el marcador "🔒"; cuando la
-    // respuesta HTTP trae la versión en claro, la REEMPLAZA en vez de
-    // descartarla como duplicada.
+    // R3-1 (round 3): the sender's v2 echo arrives over the socket BEFORE
+    // the HTTP response and is NOT decryptable by the sender themselves (the
+    // seal is encrypted against the RECIPIENT's keys; ECDH(A_priv, A_pub) ≠
+    // the DM's secret). The socket then adds the "🔒" placeholder; when the
+    // HTTP response brings the plaintext version, it REPLACES it instead of
+    // discarding it as a duplicate.
     const LOCKED = new Set(["🔒 [no se pudo descifrar]", "[cifrado: falta clave]"]);
     const existing = list[i];
     if (LOCKED.has(existing.content) && !LOCKED.has(msg.content)) {
@@ -93,16 +93,16 @@ function appendMessageUnique(set, get, channelId, msg) {
 
 async function decryptMessage(msg, channel, members) {
   if (msg.enc !== "e2e" || !msg.content) return msg;
-  // R3-1: claves del canal (todas las de los miembros, por dispositivo).
+  // R3-1: channel keys (all of the members', per device).
   let peerKeys = dmPeerKeys[channel?.id] || [];
   if (!peerKeys.length && members) {
     peerKeys = collectPeerKeys(members);
     if (peerKeys.length && channel?.id) dmPeerKeys[channel.id] = peerKeys;
   }
-  // v2 (sellos JSON): el descifrado usa la clave pública del EMISOR incrustada
-  // en cada sello → funciona aunque las claves cacheadas estén obsoletas.
+  // v2 (JSON seals): decryption uses the SENDER's public key embedded in
+  // each seal → works even if the cached keys are stale.
   const isV2 = String(msg.content).trim().startsWith("[");
-  // v1 histórico: necesita la nonce (iv) y al menos una clave del emisor.
+  // Legacy v1: needs the nonce (iv) and at least one of the sender's keys.
   if (!isV2 && (!peerKeys.length || !msg.nonce)) return { ...msg, content: "[cifrado: falta clave]" };
   try {
     const plain = await decryptDmMessage(msg.content, msg.nonce, peerKeys);
@@ -118,30 +118,30 @@ export const useStore = create((set, get) => ({
   authLoading: true,
   onlineUsers: [],
   typing: {}, // channelId -> { userId: ts }
-  // U-10 (ronda 4): i18n. El idioma por defecto se detecta del navegador
-  // (navigator.language); la elección del usuario se persiste y la UI entera
-  // se re-renderiza al cambiarla (los componentes usan el hook useT()).
+  // U-10 (round 4): i18n. The default language is detected from the browser
+  // (navigator.language); the user's choice is persisted and the whole UI
+  // re-renders when it changes (components use the useT() hook).
   lang: detectLang(),
   setLang: (l) => {
     const lang = l === "en" ? "en" : "es";
     persistLang(lang);
     set({ lang });
-    // B10 (QA 2026-12-18): el atributo lang del <html> era SIEMPRE «es»
-    // (index.html estático) → los lectores de pantalla leían la UI inglesa
-    // con voz española. Se sincroniza en cada cambio de idioma (y en el
-    // arranque, vía bootstrap()).
+    // B10 (QA 2026-12-18): the <html> lang attribute was ALWAYS «es»
+    // (static index.html) → screen readers read the English UI with a
+    // Spanish voice. It is synchronized on every language change (and at
+    // startup, via bootstrap()).
     try { document.documentElement.lang = lang; } catch {}
   },
-  // R3-3 (ronda 3): drawers móviles (<768px). La barra lateral y la lista de
-  // miembros se superponen al chat en vez de comprimirlo (antes el layout
-  // desbordaba horizontalmente: 562px de contenido en un viewport de 390px).
+  // R3-3 (round 3): mobile drawers (<768px). The sidebar and the member list
+  // overlay the chat instead of compressing it (before the layout overflowed
+  // horizontally: 562px of content in a 390px viewport).
   mobileSidebarOpen: false,
   mobileMembersOpen: false,
   toggleMobileSidebar: () => set((s) => ({ mobileSidebarOpen: !s.mobileSidebarOpen, mobileMembersOpen: false })),
   toggleMobileMembers: () => set((s) => ({ mobileMembersOpen: !s.mobileMembersOpen, mobileSidebarOpen: false })),
   closeMobileDrawers: () => set({ mobileSidebarOpen: false, mobileMembersOpen: false }),
-  // R3-9 (ronda 3): solicitudes de amistad ENTRANTES pendientes — alimenta el
-  // badge de la barra lateral (icono 👥) para no enterarse solo abriendo Amigos.
+  // R3-9 (round 3): pending INCOMING friend requests — feeds the sidebar
+  // badge (👥 icon) so you don't have to open Friends to find out.
   pendingFriendRequests: 0,
   setPendingFriendRequests: (n) => set({ pendingFriendRequests: Math.max(0, Math.trunc(n) || 0) }),
   async refreshPendingRequests() {
@@ -161,9 +161,9 @@ export const useStore = create((set, get) => ({
   messages: {}, // channelId -> [msg]
   members: {}, // serverId -> [member]
   channelMeta: {}, // channelId -> { channel, members }
-  // B1 (QA 2026-12-18): caché de mensajes fijados por canal (GET
-  // /channels/:id/pins + sincronización vía message:update). Antes el
-  // endpoint existía pero la UI nunca lo usaba ni marcaba 📌 los mensajes.
+  // B1 (QA 2026-12-18): per-channel pinned message cache (GET
+  // /channels/:id/pins + sync via message:update). Before, the endpoint
+  // existed but the UI never used it nor marked messages with 📌.
   pins: {}, // channelId -> [msg]
 
   // ---- voice ----
@@ -188,11 +188,11 @@ export const useStore = create((set, get) => ({
 
   // ================= AUTH =================
   async bootstrap() {
-    // B10 (QA 2026-12-18): sincronizar <html lang> con el idioma activo ya
-    // en el arranque (index.html lleva lang="es" estático).
+    // B10 (QA 2026-12-18): sync <html lang> with the active language right
+    // at startup (index.html ships with a static lang="es").
     try { document.documentElement.lang = get().lang; } catch {}
-    // Captura invites tipo /join/CODE abiertos en otra pestaña/dispositivo:
-    // tras identificar al usuario se une automáticamente al servidor.
+    // Captures /join/CODE invites opened in another tab/device: after
+    // identifying the user, it joins the server automatically.
     try {
       const m = location.pathname.match(/^\/join\/([A-Za-z0-9_-]{3,32})\/?$/);
       if (m) sessionStorage.setItem("disclone:pendingJoin", m[1]);
@@ -206,21 +206,21 @@ export const useStore = create((set, get) => ({
     }
     const stored = getStoredUser();
     let { access } = getTokens();
-    // Migración de la clave corrupta antigua: access y refresh compartían el
-    // mismo slot de localStorage y el refresh token pisó al access. Tras el
-    // fix, el valor legacy se mueve a la clave de refresh — pero el access
-    // quedó vacío. Si hay refresh + usuario guardado SIN access, intentamos
-    // renovarlo aquí para que el usuario NO pierda la sesión al actualizar.
+    // Migration of the old corrupt key: access and refresh shared the same
+    // localStorage slot and the refresh token overwrote the access one. After
+    // the fix, the legacy value moves to the refresh key — but the access
+    // key was left empty. If there is a refresh + stored user WITHOUT access,
+    // we try to renew it here so the user does NOT lose their session on
+    // update.
     if (!access && stored && getTokens().refresh) {
       try { access = await refreshAccessToken(); } catch {}
     }
     if (access && stored) {
       set({ user: stored, authLoading: false });
-      // Renovación SIEMPRE al arrancar (antes solo si tokenExpiringSoon lo
-      // detectaba, y con el reloj del dispositivo desincronizado la
-      // comprobación fallaba en silencio → ráfaga de 401 en la carga
-      // inicial). Un refresh por arranque es barato y la ventana de gracia
-      // multi-pestaña evita rotaciones en paralelo.
+      // Refresh ALWAYS at startup (before only if tokenExpiringSoon detected
+      // it, and with the device clock out of sync the check failed silently
+      // → burst of 401s on the initial load). One refresh per startup is
+      // cheap and the multi-tab grace window avoids parallel rotations.
       if (getTokens().refresh) {
         await refreshAccessToken();
       } else {
@@ -233,13 +233,13 @@ export const useStore = create((set, get) => ({
         const { user } = await api.me();
         set({ user });
         setStoredUser(user);
-        // Sesión existente restaurada: asegura que la DB tenga la clave E2E
-        // del navegador (no la generada por el servidor al registrarse).
+        // Existing session restored: makes sure the DB has the browser's E2E
+        // key (not the one generated by the server at registration).
         get().syncDeviceKey(user);
       } catch (e) {
         if (e?.status === 401) {
-          // El refresh también falló: la sesión caducó de verdad.
-          // Limpia el estado y vuelve a la pantalla de login.
+          // The refresh failed too: the session really expired.
+          // Clean the state and go back to the login screen.
           sessionOk = false;
           console.warn("Sesión caducada; volviendo al login");
           disconnectSocket();
@@ -258,7 +258,7 @@ export const useStore = create((set, get) => ({
     }
   },
 
-  // Si hay un invite pendiente (/join/CODE), únete sin pedir nada más.
+  // If there's a pending invite (/join/CODE), join without asking anything else.
   async maybeAutoJoin() {
     let code = null;
     try { code = sessionStorage.getItem("disclone:pendingJoin"); } catch {}
@@ -281,10 +281,10 @@ export const useStore = create((set, get) => ({
     setStoredUser(data.user);
     set({ user: data.user });
     get().afterAuth();
-    // B5 (QA 2026-12-18): el registro TAMBIÉN debe honrar un /join/CODE
-    // pendiente — antes solo login() llamaba a maybeAutoJoin(), así que el
-    // usuario que se registraba desde un invite-link entraba a la app SIN
-    // unirse al servidor (el código sí se capturaba en sessionStorage).
+    // B5 (QA 2026-12-18): registration must ALSO honor a pending /join/CODE —
+    // before only login() called maybeAutoJoin(), so a user registering from
+    // an invite-link entered the app WITHOUT joining the server (the code was
+    // captured in sessionStorage, though).
     await get().syncDeviceKey(data.user);
     await get().maybeAutoJoin();
     return data.user;
@@ -296,8 +296,8 @@ export const useStore = create((set, get) => ({
     setStoredUser(data.user);
     set({ user: data.user });
     get().afterAuth();
-    // Deja al servidor con la clave E2E real de este dispositivo (ver
-    // syncDeviceKey): sin esto los MD nunca podían descifrarse.
+    // Leave the server with this device's real E2E key (see syncDeviceKey):
+    // without this, DMs could never be decrypted.
     await get().syncDeviceKey(data.user);
     await get().maybeAutoJoin();
     return data.user;
@@ -307,27 +307,27 @@ export const useStore = create((set, get) => ({
     const socket = connectSocket();
     get().loadInitial();
     get().wireSocket(socket);
-    // R3-9: el badge de solicitudes entrantes arranca sincronizado.
+    // R3-9: the incoming requests badge starts in sync.
     get().refreshPendingRequests();
   },
 
-  // Sincroniza la clave pública E2E del dispositivo con el servidor.
-  // ⚠️ Bug UX 2026-12: ensureDeviceKey() genera un par X25519 en el navegador
-  // pero SOLO register() lo subía al servidor. Un usuario con una clave
-  // distinta en la DB (p.ej. registrada por API, donde el servidor genera una
-  // clave libsodium en base64url) cifraba sus MD con una clave que el peer no
-  // podía emparejar: los secretos ECDH difieren → "🔒 [no se pudo descifrar]"
-  // en TODOS los MD. Ahora cada login/arranque autenticado deja al servidor
-  // con la clave REAL de este dispositivo.
+  // Syncs the device's E2E public key with the server.
+  // ⚠️ UX bug 2026-12: ensureDeviceKey() generates an X25519 pair in the
+  // browser but ONLY register() uploaded it to the server. A user with a
+  // different key in the DB (e.g. registered via API, where the server
+  // generates a libsodium key in base64url) encrypted their DMs with a key
+  // the peer could not match: the ECDH secrets differ → "🔒 [no se pudo
+  // descifrar]" on ALL DMs. Now every login/authenticated startup leaves the
+  // server with this device's REAL key.
   async syncDeviceKey(knownUser) {
     try {
       const pub = await ensureDeviceKey();
       if (!pub) return;
-      // R3-1 (ronda 3): se envía SIEMPRE con el deviceId de este dispositivo
-      // (antes solo se subía si difería de users.public_key). El servidor hace
-      // upsert en user_device_keys: cada dispositivo registra/renueva SU clave
-      // y rotar una no rompe la recepción en las demás. El parámetro
-      // knownUser se conserva por compatibilidad de firma.
+      // R3-1 (round 3): it is ALWAYS sent with this device's deviceId
+      // (before it was only uploaded if it differed from users.public_key).
+      // The server upserts into user_device_keys: each device registers/
+      // renews ITS key and rotating one doesn't break reception on the
+      // others. The knownUser parameter is kept for signature compatibility.
       await api.setKey(pub, getDeviceId());
     } catch (e) {
       console.warn("syncDeviceKey", e);
@@ -346,18 +346,18 @@ export const useStore = create((set, get) => ({
     });
   },
 
-  // ================= ELIMINAR CUENTA =================
-  // Borra la cuenta del servidor (exige contraseña) y limpia TODO el estado
-  // local: voz, socket, tokens, claves E2E del dispositivo y datos cacheados.
+  // ================= DELETE ACCOUNT =================
+  // Deletes the account from the server (requires password) and wipes ALL
+  // local state: voice, socket, tokens, device E2E keys and cached data.
   async deleteAccount(password) {
     await api.deleteMe(password);
-    // 1) Salir de voz y cortar el socket (el servidor ya desconectó los sockets)
+    // 1) Leave voice and cut the socket (the server already disconnected the sockets)
     try { voiceManager.leave(); } catch {}
     disconnectSocket();
-    // 2) Tokens, usuario y claves E2E de este dispositivo
+    // 2) Tokens, user and E2E keys of this device
     clearTokens();
     resetDeviceKeyCache();
-    // 3) Estado completo → la app vuelve a la pantalla de login en limpio
+    // 3) Full state → the app returns to the login screen clean
     set({
       user: null, authLoading: false,
       servers: [], currentServerId: null, serverDetail: null,
@@ -371,13 +371,14 @@ export const useStore = create((set, get) => ({
   async loadInitial() {
     try {
       const [srv, dms] = await Promise.all([api.servers(), api.dmChannels()]);
-      // defensivo: nunca dejar undefined en el estado (rompe los .map de la UI)
+      // defensive: never leave undefined in the state (breaks the UI's .map calls)
       const servers = srv?.servers || [];
       const channels = dms?.channels || [];
       set({ servers, dmChannels: channels });
-      // R3-10 (ronda 3): restaurar la ÚLTIMA vista (servidor+canal o DM) en
-      // vez de autoseleccionar siempre el primero. Si no hay vista guardada o
-      // ya no existe (canal/servidor borrado), cae al comportamiento anterior.
+      // R3-10 (round 3): restore the LAST view (server+channel or DM) instead
+      // of always auto-selecting the first one. If there's no saved view or
+      // it no longer exists (channel/server deleted), it falls back to the
+      // old behavior.
       const saved = readView();
       let restored = false;
       if (saved && !get().currentServerId && !get().currentChannelId) {
@@ -430,7 +431,7 @@ export const useStore = create((set, get) => ({
   async selectChannel(channelId) {
     set({ currentChannelId: channelId, replyTo: null, mobileSidebarOpen: false, mobileMembersOpen: false });
     saveView({ serverId: get().currentServerId, channelId }); // R3-10
-    get().loadPins(channelId); // B1 (QA): precarga fijados del canal (no bloquea)
+    get().loadPins(channelId); // B1 (QA): preload the channel's pins (doesn't block)
     try {
       // subscribe socket room
       const prev = get().currentChannel?.id;
@@ -447,16 +448,16 @@ export const useStore = create((set, get) => ({
         (get().serverDetail?.channels || []).find((c) => c.id === channelId) ||
         get().dmChannels.find((c) => c.id === channelId) ||
         meta?.channel;
-      // En DMs el meta aporta las claves públicas de los miembros para ECDH
-      // (R3-1: una por dispositivo). Se refresca SIEMPRE — una clave en caché
-      // puede quedar obsoleta (el peer rotó clave o entró desde otro
-      // dispositivo) y romper el descifrado.
+      // In DMs the meta provides the members' public keys for ECDH
+      // (R3-1: one per device). It is ALWAYS refreshed — a cached key can go
+      // stale (the peer rotated a key or joined from another device) and
+      // break decryption.
       const isDmChannel = channel?.type === "dm" || channel?.type === "group_dm";
       if (!meta || !meta.channel || isDmChannel) {
         try {
           const ch = await api.getChannel(channelId);
           meta = { channel: ch.channel, members: ch.members || [] };
-          dmMetaTs[channelId] = Date.now(); // la contabilidad de frescura vive en UN solo sitio
+          dmMetaTs[channelId] = Date.now(); // the freshness bookkeeping lives in ONE single place
           set({ channelMeta: { ...get().channelMeta, [channelId]: meta } });
           if (isDmChannel) {
             const keys = collectPeerKeys(ch.members, get().user?.id);
@@ -492,10 +493,11 @@ export const useStore = create((set, get) => ({
     return server;
   },
 
-  // U-9 (ronda 4): el dueño puede eliminar el servidor entero. El backend
-  // (DELETE /servers/:id) exige MANAGE_SERVER/owner, borra en cascade
-  // (canales, mensajes, miembros, roles) y emite server:deleted a todos —
-  // el handler del socket ya limpia el estado local de todos los clientes.
+  // U-9 (round 4): the owner can delete the whole server. The backend
+  // (DELETE /servers/:id) requires MANAGE_SERVER/owner, deletes in cascade
+  // (channels, messages, members, roles) and emits server:deleted to
+  // everyone — the socket handler already cleans the local state of all
+  // clients.
   async deleteServer(serverId) {
     await api.deleteServer(serverId);
     set({ servers: get().servers.filter((s) => s.id !== serverId) });
@@ -515,7 +517,7 @@ export const useStore = create((set, get) => ({
     const { channel } = await api.createChannel(serverId, body);
     const detail = get().serverDetail;
     if (detail && detail.server.id === serverId) {
-      // idempotente: el broadcast channel:create puede llegarnos también
+      // idempotent: the channel:create broadcast may also reach us
       if (!detail.channels.some((c) => c.id === channel.id)) {
         set({ serverDetail: { ...detail, channels: [...detail.channels, channel] } });
       }
@@ -555,7 +557,7 @@ export const useStore = create((set, get) => ({
     if (get().currentChannelId === channelId) {
       set({ currentChannelId: null, currentChannel: null });
     }
-    // Estaba en un canal de voz que se ha borrado → fuera
+    // Was in a voice channel that got deleted → out
     if (get().voiceChannelId === channelId) {
       try { voiceManager.leave(); } catch {}
       set({ voiceChannelId: null });
@@ -581,12 +583,12 @@ export const useStore = create((set, get) => ({
   },
 
   // ================= MESSAGES =================
-  // R3-1 (ronda 3): todas las claves públicas del destinatario de un DM (una
-  // por dispositivo + la principal del perfil). Si el meta del canal no está
-  // en caché, se pide (GET /channels/:id trae members con publicKeys).
-  // Además, si el meta tiene MÁS de DM_META_TTL_MS, se re-fetcha: el peer
-  // puede haber registrado un dispositivo nuevo entretanto y sellar sólo con
-  // claves viejas dejaría a ese dispositivo sin poder descifrar.
+  // R3-1 (round 3): all of a DM recipient's public keys (one per device +
+  // the profile's main one). If the channel meta isn't cached, it's fetched
+  // (GET /channels/:id brings members with publicKeys). Also, if the meta is
+  // OLDER than DM_META_TTL_MS, it is re-fetched: the peer may have registered
+  // a new device in the meantime and sealing only with old keys would leave
+  // that device unable to decrypt.
   async getDmRecipientKeys(channelId) {
     let meta = get().channelMeta[channelId];
     const ts = dmMetaTs[channelId] || 0;
@@ -601,9 +603,9 @@ export const useStore = create((set, get) => ({
     }
     let keys = collectPeerKeys(meta?.members, get().user?.id);
     if (!keys.length) {
-      // Sin claves (meta vacío o fetch fallido bajo carga) → reintento FORZADO
-      // antes de degradar el DM a texto plano: un fallo transitorio de red no
-      // debe dejar un mensaje sin cifrar en un canal que debería ser E2E.
+      // No keys (empty meta or fetch failing under load) → FORCED retry
+      // before degrading the DM to plaintext: a transient network failure
+      // must not leave a message uncrypted in a channel that should be E2E.
       try {
         const ch = await api.getChannel(channelId);
         meta = { channel: ch.channel, members: ch.members || [] };
@@ -616,19 +618,20 @@ export const useStore = create((set, get) => ({
     return keys;
   },
 
-  // R3-4 (ronda 3): descifra el contenido de un mensaje para poder previsualizar
-  // un reply (los DMs E2E llegan cifrados; sin esto la cita mostraría el
-  // ciphertext en vez del texto). Si no hay clave utilizable, se degrada a un
-  // marcador legible en vez de pintar base64.
+  // R3-4 (round 3): decrypts a message's content so a reply can be previewed
+  // (E2E DMs arrive encrypted; without this the quote would show the
+  // ciphertext instead of the text). If there's no usable key, it degrades
+  // to a readable placeholder instead of painting base64.
   async previewMessage(msg) {
     if (!msg || msg.enc !== "e2e" || !msg.content) return msg;
-    // ⚠️ BUG ronda-3: los mensajes del histórico ya llegan DESCIFRADO (con el
-    // marcador `decrypted`), pero `enc` seguía siendo "e2e" → se re-descifraba
-    // el texto claro, la ruta v1 fallaba y el preview mostraba "🔒 mensaje
-    // cifrado" en vez del texto real. Si ya está descifrado, se usa tal cual.
+    // ⚠️ Round-3 bug: history messages already arrive DECRYPTED (with the
+    // `decrypted` marker), but `enc` was still "e2e" → the plaintext got
+    // re-decrypted, the v1 path failed and the preview showed "🔒 mensaje
+    // cifrado" instead of the real text. If it's already decrypted, it's
+    // used as-is.
     if (msg.decrypted) return msg;
-    // Salvaguarda adicional: el ciphertext v2 empieza por "[" y el v1 es
-    // base64 puro. Cualquier otra cosa ya es texto claro → no re-descifrar.
+    // Additional safeguard: the v2 ciphertext starts with "[" and v1 is pure
+    // base64. Anything else is already plaintext → don't re-decrypt.
     const c = String(msg.content).trim();
     if (!c.startsWith("[") && !/^[A-Za-z0-9+/=]+$/.test(c)) return msg;
     try {
@@ -645,15 +648,15 @@ export const useStore = create((set, get) => ({
     if (!channelId || !content.trim()) return;
     const channel = get().currentChannel;
     let body = { content: content.trim(), replyTo };
-    // E2E for 1:1 DMs — R3-1: sellos v2, UNO POR CLAVE DE DISPOSITIVO del
-    // peer (antes se cifraba contra la única clave del perfil: rotar clave o
-    // cambiar de dispositivo dejaba los MD indescifrables).
+    // E2E for 1:1 DMs — R3-1: v2 seals, ONE PER DEVICE KEY of the peer
+    // (before it was encrypted against the profile's single key: rotating a
+    // key or switching devices left DMs undecryptable).
     if (channel?.type === "dm") {
       const keys = await get().getDmRecipientKeys(channelId);
       if (keys.length) {
-        // Bug usuario 2026-12-18: sellar TAMBIÉN contra mis propias claves
-        // (auto-sello) para poder leer mis mensajes del historial tras
-        // recargar — antes sólo iban para el destinatario.
+        // User bug 2026-12-18: seal ALSO against my own keys (self-seal) to
+        // be able to read my history messages after reloading — before they
+        // only went to the recipient.
         const myKeys = collectOwnKeys(get().channelMeta[channelId]?.members, get().user?.id);
         const sealed = await encryptDmV2(content.trim(), [...keys, ...myKeys]);
         body = { content: sealed, nonce: "v2", enc: "e2e", replyTo };
@@ -666,12 +669,12 @@ export const useStore = create((set, get) => ({
       shown = { ...message, content: content.trim(), decrypted: true };
     }
     appendMessageUnique(set, get, channelId, shown);
-    playSound("send"); // U-1: confirmación sonora del envío
+    playSound("send"); // U-1: sound confirmation of the send
   },
 
-  // Envía 1..N archivos como UN solo mensaje (caption opcional), como Discord.
-  // Antes: un mensaje por archivo y el texto solo se adjuntaba al primero.
-  // En MD 1:1 el caption se cifra E2E igual que sendMessage.
+  // Sends 1..N files as ONE single message (optional caption), like Discord.
+  // Before: one message per file and the text was only attached to the first.
+  // In 1:1 DMs the caption is encrypted E2E just like sendMessage.
   async sendFiles(files, content = "") {
     const channelId = get().currentChannelId;
     if (!channelId) return;
@@ -683,9 +686,9 @@ export const useStore = create((set, get) => ({
     let enc = null;
     let nonce = null;
     if (text && channel?.type === "dm") {
-      // R3-1: mismo formato v2 (sellos por dispositivo) que sendMessage.
-      // Bug usuario 2026-12-18: auto-sello contra mis claves para poder
-      // releer mis mensajes del historial tras recargar.
+      // R3-1: same v2 format (per-device seals) as sendMessage.
+      // User bug 2026-12-18: self-seal against my own keys to be able to
+      // re-read my history messages after reloading.
       const keys = await get().getDmRecipientKeys(channelId);
       if (keys.length) {
         const myKeys = collectOwnKeys(get().channelMeta[channelId]?.members, get().user?.id);
@@ -702,13 +705,13 @@ export const useStore = create((set, get) => ({
     }
     for (const f of list) fd.append("files", f);
     const { message } = await api.post(`/channels/${channelId}/messages`, fd);
-    // Si acabamos de cifrar, la respuesta trae ciphertext: mostramos el texto
+    // If we just encrypted, the response carries ciphertext: show the text
     const shown = enc === "e2e" ? { ...message, content: text, decrypted: true } : message;
     appendMessageUnique(set, get, channelId, shown);
     return shown;
   },
 
-  // Compatibilidad: sendFile(un solo archivo) → sendFiles
+  // Compatibility: sendFile(one single file) → sendFiles
   async sendFile(file, content = "") {
     return get().sendFiles([file], content);
   },
@@ -735,9 +738,9 @@ export const useStore = create((set, get) => ({
 
   async pinMessage(id) {
     const r = await api.pin(id); // { pinned: bool } — toggle
-    // B1 (QA 2026-12-18): reflejo inmediato del nuevo estado en el histórico
-    // y en la caché de fijados (el message:update del socket —ahora con el
-    // payload COMPLETO {message:{…}}— lo reconfirmará para todos).
+    // B1 (QA 2026-12-18): immediate reflection of the new state in the
+    // history and in the pins cache (the socket's message:update —now with
+    // the COMPLETE payload {message:{…}}— will reconfirm it for everyone).
     const channelId = get().currentChannelId;
     const msgs = get().messages;
     const list = msgs[channelId] || [];
@@ -753,13 +756,13 @@ export const useStore = create((set, get) => ({
       set({ pins: { ...pins, [channelId]: pl.filter((x) => x.id !== id) } });
   },
 
-  // B1 (QA 2026-12-18): carga los fijados de un canal (panel 📌).
+  // B1 (QA 2026-12-18): loads a channel's pins (📌 panel).
   async loadPins(channelId) {
     try {
       const { messages } = await api.pins(channelId);
       let list = messages || [];
-      // Los pins de DM llegan cifrados en reposo → se descifran con el
-      // contexto del canal (igual que el histórico en selectChannel).
+      // DM pins arrive encrypted at rest → they are decrypted with the
+      // channel context (same as the history in selectChannel).
       const meta = get().channelMeta[channelId];
       const ch =
         meta?.channel ||
@@ -770,8 +773,8 @@ export const useStore = create((set, get) => ({
     } catch {}
   },
 
-  // B1: salta a un mensaje fijado desde el panel (cambia de canal si hace
-  // falta, hace scroll hasta él y lo ilumina un instante).
+  // B1: jumps to a pinned message from the panel (switches channel if
+  // needed, scrolls to it and highlights it for a moment).
   async jumpToMessage(channelId, messageId) {
     if (get().currentChannelId !== channelId) await get().selectChannel(channelId);
     const el = document.getElementById(`msg-${messageId}`);
@@ -818,12 +821,12 @@ export const useStore = create((set, get) => ({
       set({ typing });
     });
 
-    // ---- CRUD de canales en tiempo real (lo emite el servidor a todos los
-    // miembros cuando alguien crea/renombra/borra un canal) ----
+    // ---- Real-time channel CRUD (emitted by the server to all members
+    // when someone creates/renames/deletes a channel) ----
     socket.on("channel:create", ({ channel }) => {
       const detail = get().serverDetail;
       if (!detail || !channel || channel.serverId !== detail.server.id) return;
-      // idempotente: quien lo creó ya lo añadió localmente
+      // idempotent: whoever created it already added it locally
       if (detail.channels.some((c) => c.id === channel.id)) return;
       set({ serverDetail: { ...detail, channels: [...detail.channels, channel] } });
     });
@@ -856,23 +859,23 @@ export const useStore = create((set, get) => ({
       if (get().currentChannelId === channelId) {
         set({ currentChannelId: null, currentChannel: null });
       }
-      // Estaba en un canal de voz que acaban de borrar → se desconecta
+      // Was in a voice channel that was just deleted → disconnect
       if (get().voiceChannelId === channelId) {
         try { voiceManager.leave(); } catch {}
         set({ voiceChannelId: null });
       }
     });
 
-    // ---- R2 (ronda 2): ciclo de vida en tiempo real ----
-    // channel:added — DM/group-dm nuevo que me incluyen: aparece al instante
-    // sin recargar (el servidor solo lo emite a sus miembros).
+    // ---- R2 (round 2): real-time lifecycle ----
+    // channel:added — new DM/group-dm that includes me: appears instantly
+    // without reloading (the server only emits it to its members).
     socket.on("channel:added", ({ channel }) => {
       if (!channel || channel.serverId !== null) return;
       if (get().dmChannels.find((c) => c.id === channel.id)) return;
       set({ dmChannels: [...get().dmChannels, channel] });
     });
 
-    // channel:removed — salí del DM/grupo o me quitaron de él.
+    // channel:removed — I left the DM/group or was removed from it.
     socket.on("channel:removed", ({ channelId }) => {
       if (!channelId) return;
       const detail = get().serverDetail;
@@ -892,7 +895,7 @@ export const useStore = create((set, get) => ({
       }
     });
 
-    // server:deleted — el servidor ya no existe (lo borró alguien).
+    // server:deleted — the server no longer exists (someone deleted it).
     socket.on("server:deleted", ({ serverId }) => {
       if (!serverId) return;
       set({ servers: get().servers.filter((s) => s.id !== serverId) });
@@ -912,7 +915,7 @@ export const useStore = create((set, get) => ({
       }
     });
 
-    // server:ownership — transfirieron la propiedad (refresco el detalle).
+    // server:ownership — ownership was transferred (I refresh the detail).
     socket.on("server:ownership", async ({ serverId, ownerId }) => {
       const detail = get().serverDetail;
       if (detail && detail.server.id === serverId) {
@@ -926,8 +929,8 @@ export const useStore = create((set, get) => ({
       }
     });
 
-    // member-kicked / member-banned — alguien salió del servidor (o lo
-    // expulsaron/banearon): quito su fila de la lista de miembros local.
+    // member-kicked / member-banned — someone left the server (or was
+    // kicked/banned): remove their row from the local member list.
     const removeMemberLocal = ({ serverId, userId }) => {
       if (!serverId || !userId) return;
       const all = get().members;
@@ -942,8 +945,8 @@ export const useStore = create((set, get) => ({
     socket.on("member-kicked", removeMemberLocal);
     socket.on("member-banned", removeMemberLocal);
 
-    // channel:overwrites — cambiaron permisos de un canal: recargo el detalle
-    // para re-filtrar canales ocultos por deny VIEW_CHANNEL.
+    // channel:overwrites — a channel's permissions changed: reload the detail
+    // to re-filter channels hidden by deny VIEW_CHANNEL.
     socket.on("channel:overwrites", async ({ channelId, serverId }) => {
       if (!serverId) return;
       const detail = get().serverDetail;
@@ -964,8 +967,8 @@ export const useStore = create((set, get) => ({
       // avoid duplicates
       if ((msgs[channelId] || []).some((m) => m.id === decrypted.id)) return;
       set({ messages: { ...msgs, [channelId]: [...(msgs[channelId] || []), decrypted] } });
-      // U-1: sonido al recibir mensaje ajeno (mención → tono distinto).
-      // El emisor recibe su propio message:new; su sonido es "send" al enviar.
+      // U-1: sound when receiving someone else's message (mention → different tone).
+      // The sender receives their own message:new; their sound is "send" when sending.
       if (decrypted.contentType !== "system" && decrypted.authorId !== get().user?.id) {
         const myName = get().user?.username;
         const mentioned = !!myName && String(decrypted.content || "").includes(`@${myName}`);
@@ -974,13 +977,13 @@ export const useStore = create((set, get) => ({
     });
 
     socket.on("message:update", ({ message }) => {
-      // B1 (QA 2026-12-18): guarda defensiva — un payload sin `message`
-      // completo (p. ej. el formato parcial viejo del pin) ya no puede
-      // lanzar TypeError al leer p.channelId.
+      // B1 (QA 2026-12-18): defensive guard — a payload without a complete
+      // `message` (e.g. the old partial pin format) can no longer throw a
+      // TypeError when reading p.channelId.
       if (!message || message.id == null || message.channelId == null) return;
       patchMessage(set, get, message.channelId, message);
-      // B1: mantiene sincronizada la caché de fijados (pin/unpin en vivo).
-      // async: los pins de DM son E2E y se guardan ya descifrados.
+      // B1: keeps the pinned cache in sync (live pin/unpin).
+      // async: DM pins are E2E and are stored already decrypted.
       (async () => {
         try {
           const meta = get().channelMeta[message.channelId];
@@ -1022,8 +1025,8 @@ export const useStore = create((set, get) => ({
 
     // ---- voice ----
     socket.on("voice:peers", ({ channelId, peers }) => {
-      // joiner learns existing peers (ahora vienen como {id,username,…});
-      // el roster se guarda con ids numéricos.
+      // joiner learns existing peers (now they come as {id,username,…});
+      // the roster is stored with numeric ids.
       const me = get().user?.id;
       const ids = (peers || []).map((p) => (typeof p === "object" ? p.id : p));
       const roster = Array.from(new Set([...ids, ...(me ? [me] : [])]));
@@ -1037,9 +1040,9 @@ export const useStore = create((set, get) => ({
     });
     socket.on("voice:peer-left", ({ userId, channelId }) => {
       removeFromRoster(channelId, userId);
-      // U-2 (2026-12-18): tu propia salida ya no suena — desde el fix U-2 el
-      // servidor te manda TU peer-left (para limpiar tu roster) y no debe
-      // sonar el efecto de "alguien se ha ido" cuando eres tú.
+      // U-2 (2026-12-18): your own exit no longer sounds — since the U-2 fix
+      // the server sends YOU your own peer-left (to clean your roster) and
+      // the "someone left" effect must not sound when it's you.
       if (userId !== get().user?.id) playSound("leave"); // U-1
       window.dispatchEvent(new CustomEvent("voice:peer-left", { detail: { userId, channelId } }));
     });
@@ -1049,12 +1052,12 @@ export const useStore = create((set, get) => ({
     socket.on("voice:media-state", ({ userId, media }) => {
       window.dispatchEvent(new CustomEvent("voice:media-state", { detail: { userId, media } }));
     });
-    // Estado inicial del canal (nombres + cámara/pantalla de cada uno)
+    // Initial state of the channel (each one's names + camera/screen)
     socket.on("voice:state", (payload) => {
       window.dispatchEvent(new CustomEvent("voice:state", { detail: payload }));
     });
 
-    // ---- servidores: te añadieron directamente (1 clic desde Amigos) ----
+    // ---- servers: you were added directly (1 click from Friends) ----
     socket.on("server:added", ({ server, addedBy }) => {
       if (server && !get().servers.find((s) => s.id === server.id)) {
         set({ servers: [...get().servers, server] });
@@ -1065,20 +1068,20 @@ export const useStore = create((set, get) => ({
       }
     });
 
-    // ---- amigos (notificaciones en tiempo real) ----
+    // ---- friends (real-time notifications) ----
     socket.on("friend:request", ({ from }) => {
       get().setToast(translate(get().lang, "friendReqToast", {
         by: from?.username || translate(get().lang, "someone"),
       }));
-      // R3-9: el badge del icono 👥 crece al instante, sin abrir Amigos.
+      // R3-9: the 👥 icon badge grows instantly, without opening Friends.
       set({ pendingFriendRequests: get().pendingFriendRequests + 1 });
     });
     socket.on("friend:accepted", ({ by }) => {
       get().setToast(translate(get().lang, "friendAccToast", {
         by: by?.username || translate(get().lang, "someone"),
       }));
-      // R3-5/R3-9: la amistad nueva crea el DM (channel:added llega aparte);
-      // resincronizamos el badge de pendientes.
+      // R3-5/R3-9: the new friendship creates the DM (channel:added arrives
+      // separately); we re-sync the pending badge.
       get().refreshPendingRequests();
     });
     socket.on("friend:request-canceled", () => {
@@ -1087,18 +1090,18 @@ export const useStore = create((set, get) => ({
   },
 }));
 
-// Hook de depuración/pruebas: permite inspeccionar el estado del store desde
-// las pruebas de navegador (Playwright) y la consola. Inofensivo en producción.
+// Debug/testing hook: lets you inspect the store state from browser tests
+// (Playwright) and the console. Harmless in production.
 if (typeof window !== "undefined") window.__disclone = useStore;
 
 async function patchMessage(set, get, channelId, message) {
   const msgs = get().messages;
   if (!msgs[channelId]) return;
   let m = message;
-  // B1 (QA 2026-12-18): fijar/editar un mensaje E2E de DM emitía
-  // message:update con el contenido CIFRADO en reposo; el patch pisaba el
-  // histórico y el mensaje pasaba a verse como ciphertext. Si el canal es un
-  // DM, se descifra antes de parchear (decryptMessage es no-op fuera de DM).
+  // B1 (QA 2026-12-18): pinning/editing an E2E DM message emitted
+  // message:update with the content ENCRYPTED at rest; the patch overwrote
+  // the history and the message started showing as ciphertext. If the channel
+  // is a DM, it is decrypted before patching (decryptMessage is a no-op outside DMs).
   try {
     if (m.enc === "e2e" && m.content) {
       const meta = get().channelMeta[channelId];

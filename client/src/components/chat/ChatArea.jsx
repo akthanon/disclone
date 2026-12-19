@@ -13,12 +13,12 @@ export default function ChatArea() {
   const currentServerId = useStore((s) => s.currentServerId);
   const channelMeta = useStore((s) => s.channelMeta);
   const user = useStore((s) => s.user);
-  // B1 (QA 2026-12-18): contador de fijados del canal actual (badge del 📌).
+  // B1 (QA 2026-12-18): pinned-message counter for the current channel (📌 badge).
   const pins = useStore((s) => (currentChannelId ? s.pins[currentChannelId] : null));
   const pinCount = (pins || []).length;
-  // R3-3 (ronda 3): botones de drawers móviles (☰ sidebar / 👥 miembros),
-  // ocultos en escritorio vía CSS (.mobile-only). ⚠️ Hooks SIEMPRE antes
-  // del early-return de abajo (Rules of Hooks).
+  // R3-3 (round 3): mobile drawer buttons (☰ sidebar / 👥 members),
+  // hidden on desktop via CSS (.mobile-only). ⚠️ Hooks ALWAYS before
+  // the early-return below (Rules of Hooks).
   const toggleMobileSidebar = useStore((s) => s.toggleMobileSidebar);
   const toggleMobileMembers = useStore((s) => s.toggleMobileMembers);
   const t = useT();
@@ -41,14 +41,14 @@ export default function ChatArea() {
     .map(([uid]) => uid);
   const typingNames = typingHere
     .map((uid) => {
-      // ⚠️ `uid` viene de Object.entries → SIEMPRE es string, aunque el id
-      // del servidor sea numérico. Comparar con === fallaba en silencio y el
-      // indicador nunca resolvía el nombre (ni en DM ni en servidor).
+      // ⚠️ `uid` comes from Object.entries → it is ALWAYS a string, even if
+      // the server id is numeric. Comparing with === failed silently and the
+      // indicator never resolved the name (neither in DM nor in server).
       if (isDm) {
-        // R3-5a (ronda 3): en DMs NO hay `members[serverId]` (no existe
-        // servidor), así que el indicador siempre se descartaba y el texto
-        // "X está escribiendo…" nunca aparecía en MD. Se resuelve el nombre
-        // desde el meta del canal (members de GET /channels/:id).
+        // R3-5a (round 3): in DMs there is NO `members[serverId]` (no server
+        // exists), so the indicator was always discarded and the text
+        // "X está escribiendo…" never appeared in DM. The name is resolved
+        // from the channel meta (members of GET /channels/:id).
         const meta = channelMeta[currentChannelId];
         const m = meta?.members?.find((x) => String(x.id) === String(uid));
         return m?.username;
@@ -63,7 +63,7 @@ export default function ChatArea() {
 
   return (
     <>
-      {/* A2 (QA 2026-12-18): landmark <header> para la cabecera del chat. */}
+      {/* A2 (QA 2026-12-18): <header> landmark for the chat header. */}
       <header className="chat-header">
         <button
           className="mobile-only icon-btn mobile-menu-btn"
@@ -76,14 +76,14 @@ export default function ChatArea() {
         <span className="header-title">{title}</span>
         {currentChannel.topic && <span className="topic">{currentChannel.topic}</span>}
         <span className="spacer" />
-        {/* P2-12 (QA 2026-12-18): indicador explícito de cifrado E2E en DMs
-            1:1 — antes solo se mencionaba en la pantalla de login. */}
+        {/* P2-12 (QA 2026-12-18): explicit E2E encryption indicator in 1:1
+            DMs — before it was only mentioned on the login screen. */}
         {isDm && currentChannel.type === "dm" && (
           <span className="e2e-badge" title={t("Cifrado de extremo a extremo")}>
             🔐 <span className="e2e-badge-text">{t("Cifrado de extremo a extremo")}</span>
           </span>
         )}
-        {/* B1 (QA 2026-12-18): panel de mensajes fijados (GET /channels/:id/pins). */}
+        {/* B1 (QA 2026-12-18): pinned messages panel (GET /channels/:id/pins). */}
         <button
           className="icon-btn pin-btn"
           aria-label={t("Mensajes fijados del canal")}
@@ -106,8 +106,8 @@ export default function ChatArea() {
 
       <MessageList />
 
-      {/* A3 (QA 2026-12-18): el indicador de escritura se anuncia a lectores
-          de pantalla (aria-live polite, sin interrumpir). */}
+      {/* A3 (QA 2026-12-18): the typing indicator is announced to screen
+          readers (aria-live polite, without interrupting). */}
       <div className="typing-indicator" aria-live="polite">
         {typingNames.length > 0 && (
           <strong>
@@ -124,11 +124,12 @@ export default function ChatArea() {
 }
 
 function dmTitle(channel) {
-  const lang = useStore.getState().lang; // U-10: re-render ocurre vía useT()
+  const lang = useStore.getState().lang; // U-10: re-render happens via useT()
   if (channel.type === "group_dm") return channel.name || translate(lang, "Grupo");
   // for 1:1 DM, try to find the other member from cached meta
-  // U-4: si el meta aún no está en caché, usar los members que trae el propio
-  // canal (GET /api/channels los incluye) → el nombre real desde el 1er render.
+  // U-4: if the meta is not cached yet, use the members that the channel
+  // itself brings (GET /api/channels includes them) → the real name from the
+  // 1st render.
   const meta = useStore.getState().channelMeta[channel.id] || channel;
   const me = useStore.getState().user?.id;
   const other = meta?.members?.find((m) => m.id !== me);

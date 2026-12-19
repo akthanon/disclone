@@ -3,9 +3,9 @@ import { z } from "zod";
 import rateLimit from "express-rate-limit";
 import { db, now } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-// Pentest #5: las respuestas de amistad usaban rowToUser (con email).
+// Pentest #5: friendship responses used rowToUser (with email).
 import { rowToPublic } from "../lib/membership.js";
-// R3-5: el payload del DM nuevo se serializa igual que en POST /channels/dm.
+// R3-5: the new DM payload is serialized the same way as in POST /channels/dm.
 import { serializeChannel, dmChannelMembers } from "./channels.js";
 
 const router = Router();
@@ -14,10 +14,10 @@ function getIo(req) {
   return req.app.get("io");
 }
 
-// R2-11 (ronda 2): POST /friends no tenía NINGÚN control: un cliente podía
-// encolar solicitudes de amistad infinitas (spam de notificaciones y de filas
-// pending). Rate-limit por (IP+usuario), tope de pendientes salientes y
-// expiración perezosa a los 30 días.
+// R2-11 (round 2): POST /friends had NO control at all: a client could
+// queue infinite friendship requests (spam of notifications and pending
+// rows). Rate-limit per (IP+user), cap on outgoing pendings, and lazy
+// expiration after 30 days.
 const friendLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -30,13 +30,13 @@ const friendLimiter = rateLimit({
 const MAX_OUTGOING_PENDING = 30;
 const PENDING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-// Expiración perezosa: borra pendings con más de 30 días al usar la API de
-// amigos (sin job en background).
+// Lazy expiration: deletes pendings older than 30 days when using the
+// friends API (no background job).
 function expireStalePending() {
   db.prepare("DELETE FROM friendships WHERE status='pending' AND created_at < ?").run(now() - PENDING_TTL_MS);
 }
 
-// Devuelve el estado de amistad (o null) entre dos usuarios en cualquier dirección.
+// Returns the friendship status (or null) between two users in either direction.
 function friendshipBetween(a, b) {
   return (
     db.prepare("SELECT * FROM friendships WHERE user_id=? AND friend_id=?").get(a, b) ||
@@ -45,11 +45,11 @@ function friendshipBetween(a, b) {
   );
 }
 
-// R3-5 (ronda 3): al quedar una amistad ACEPTADA se crea (o reutiliza) el DM
-// 1:1 entre ambos y se emite channel:added a los DOS usuarios. Antes solo se
-// emitía friend:accepted: el DM no aparecía en la barra lateral de nadie hasta
-// recargar la página, y el destinatario no recibía ningún aviso en tiempo real
-// (la UI de amigos tenía que adivinar). Mismo patrón que POST /channels/dm.
+// R3-5 (round 3): when a friendship becomes ACCEPTED, the 1:1 DM between
+// both is created (or reused) and channel:added is emitted to BOTH users.
+// Before only friend:accepted was emitted: the DM did not appear in
+// anyone's sidebar until reloading the page, and the recipient got no
+// real-time notice (the friends UI had to guess). Same pattern as POST /channels/dm.
 function openDmAndNotify(io, userIdA, userIdB) {
   if (!io) return null;
   let channel = db
@@ -72,8 +72,8 @@ function openDmAndNotify(io, userIdA, userIdB) {
     channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(channelId);
   }
   for (const uid of [userIdA, userIdB]) {
-    // U-4 (ronda 4): el canal llega CON sus members para que el rail muestre
-    // el nombre de la conversación al instante (sin abrir el DM).
+    // U-4 (round 4): the channel arrives WITH its members so the rail
+    // shows the conversation name instantly (without opening the DM).
     io.to(`user:${uid}`).emit("channel:added", {
       channel: { ...serializeChannel(channel, uid), members: dmChannelMembers(channel.id) },
     });
@@ -81,13 +81,13 @@ function openDmAndNotify(io, userIdA, userIdB) {
   return channel;
 }
 
-// ---------- LISTA DE AMIGOS + SOLICITUDES ----------
+// ---------- FRIEND LIST + REQUESTS ----------
 // GET /api/friends
 router.get("/", requireAuth, (req, res) => {
   const me = req.user.id;
   expireStalePending();
 
-  // Amigos aceptados (en cualquier dirección)
+  // Accepted friends (in either direction)
   const rows = db
     .prepare(
       `SELECT * FROM friendships
@@ -100,7 +100,7 @@ router.get("/", requireAuth, (req, res) => {
     return { user: rowToPublic(u), since: f.updated_at };
   });
 
-  // Solicitudes entrantes (pendientes hacia mí)
+  // Incoming requests (pending toward me)
   const incoming = db
     .prepare("SELECT * FROM friendships WHERE friend_id=? AND status='pending'")
     .all(me)
@@ -110,7 +110,7 @@ router.get("/", requireAuth, (req, res) => {
       createdAt: f.created_at,
     }));
 
-  // Solicitudes salientes (pendientes que envié yo)
+  // Outgoing requests (pending ones I sent)
   const outgoing = db
     .prepare("SELECT * FROM friendships WHERE user_id=? AND status='pending'")
     .all(me)
@@ -123,7 +123,7 @@ router.get("/", requireAuth, (req, res) => {
   res.json({ friends, incoming, outgoing });
 });
 
-// ---------- ENVIAR SOLICITUD ----------
+// ---------- SEND REQUEST ----------
 // POST /api/friends  { username } | { userId }
 const RequestSchema = z.object({
   username: z.string().min(2).max(32).optional(),
@@ -150,20 +150,20 @@ router.post("/", requireAuth, friendLimiter, (req, res) => {
   if (existing) {
     if (existing.status === "accepted")
       return res.status(409).json({ error: "Ya son amigos" });
-    // Solicitud pendiente en dirección contraria → aceptar mutua automáticamente
+    // Pending request in the opposite direction → mutually accept automatically
     if (existing.user_id !== me) {
       db.prepare("UPDATE friendships SET status='accepted', updated_at=? WHERE id=?").run(now(), existing.id);
       const io = getIo(req);
       if (io) io.to(`user:${existing.user_id}`).emit("friend:accepted", { by: rowToPublic(req.user) });
-      // R3-5: el DM 1:1 nace con la amistad y se notifica a ambos al instante.
+      // R3-5: the 1:1 DM is born with the friendship and both are notified instantly.
       openDmAndNotify(getIo(req), me, target.id);
       return res.json({ ok: true, autoAccepted: true, friend: rowToPublic(target) });
     }
     return res.status(409).json({ error: "Ya tienes una solicitud pendiente con este usuario" });
   }
 
-  // R2-11: expiración perezosa + tope de pendientes SALIENTES (antes se podían
-  // acumular infinitas solicitudes hacia desconocidos).
+  // R2-11: lazy expiration + cap on OUTGOING pendings (before, infinite
+  // requests to strangers could accumulate).
   expireStalePending();
   const outCount = db
     .prepare("SELECT COUNT(*) c FROM friendships WHERE user_id = ? AND status = 'pending'")
@@ -178,15 +178,15 @@ router.post("/", requireAuth, friendLimiter, (req, res) => {
     "INSERT INTO friendships (user_id, friend_id, status, created_at, updated_at) VALUES (?,?, 'pending', ?, ?)"
   ).run(me, target.id, t, t);
 
-  // Notifica en tiempo real al destinatario
+  // Notify the recipient in real time
   const io = getIo(req);
   if (io) io.to(`user:${target.id}`).emit("friend:request", { from: rowToPublic(req.user) });
 
   res.status(201).json({ ok: true, to: rowToPublic(target) });
 });
 
-// ---------- ACEPTAR SOLICITUD ----------
-// POST /api/friends/:userId/accept   (:userId = quien envió la solicitud)
+// ---------- ACCEPT REQUEST ----------
+// POST /api/friends/:userId/accept   (:userId = who sent the request)
 router.post("/:userId/accept", requireAuth, (req, res) => {
   const me = req.user.id;
   const otherId = Number(req.params.userId);
@@ -198,14 +198,14 @@ router.post("/:userId/accept", requireAuth, (req, res) => {
   db.prepare("UPDATE friendships SET status='accepted', updated_at=? WHERE id=?").run(now(), row.id);
   const io = getIo(req);
   if (io) io.to(`user:${otherId}`).emit("friend:accepted", { by: rowToPublic(req.user) });
-  // R3-5: el DM 1:1 nace con la amistad y se notifica a ambos al instante
-  // (channel:added), sin necesidad de recargar.
+  // R3-5: the 1:1 DM is born with the friendship and both are notified
+  // instantly (channel:added), no reload needed.
   openDmAndNotify(io, me, otherId);
   res.json({ ok: true, friend: rowToPublic(db.prepare("SELECT * FROM users WHERE id=?").get(otherId)) });
 });
 
-// ---------- RECHAZAR / CANCELAR SOLICITUD ----------
-// DELETE /api/friends/:userId/request  (yo la rechazo si me la enviaron; la cancelo si la envié yo)
+// ---------- REJECT / CANCEL REQUEST ----------
+// DELETE /api/friends/:userId/request  (I reject it if they sent it to me; I cancel it if I sent it)
 router.delete("/:userId/request", requireAuth, (req, res) => {
   const me = req.user.id;
   const otherId = Number(req.params.userId);
@@ -222,7 +222,7 @@ router.delete("/:userId/request", requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- ELIMINAR AMISTAD ----------
+// ---------- REMOVE FRIENDSHIP ----------
 // DELETE /api/friends/:userId
 router.delete("/:userId", requireAuth, (req, res) => {
   const me = req.user.id;

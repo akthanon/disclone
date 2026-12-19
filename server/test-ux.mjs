@@ -1,20 +1,20 @@
-// SUITE UX (2026-12) — regresión en navegador REAL (Playwright/Chromium) de los
-// bugs reportados por el usuario y de las mejoras de interfaz:
+// UX SUITE (2026-12) — regression in a REAL browser (Playwright/Chromium) of
+// the bugs reported by the user and of the interface improvements:
 //
-//   1. DEDUP: un mensaje enviado en un servidor no debe aparecer DOS veces
-//      (el emisor recibía su propio message:new por socket ANTES de la
-//      respuesta HTTP del POST → duplicado). Se verifica en A (emisor) y B.
-//   2. MD E2E: el envío en mensajes directos debe funcionar de punta a punta
-//      (clave base64url del servidor + deriveBits X25519 en Chromium 160).
-//      A escribe con TECLADO REAL y pulsa Enter; B recibe y descifra.
-//   3. PLACEHOLDER: en un MD el input debe saludar al OTRO (@peer), no a ti.
-//   4. FULLSCREEN: botón ⛶ / doble clic pone un tile de vídeo en pantalla
-//      completa; Esc sale.
-//   5. RESIZE: splitters arrastrables entre paneles; anchos persisten tras
-//      recargar la página.
-//   6. CERO errores JS (pageerror) en toda la sesión.
+//   1. DEDUP: a message sent in a server must not appear TWICE
+//      (the sender received their own message:new over the socket BEFORE the
+//      HTTP response of the POST → duplicate). Verified in A (sender) and B.
+//   2. DM E2E: sending in direct messages must work end to end
+//      (base64url key from the server + deriveBits X25519 in Chromium 160).
+//      A types with a REAL KEYBOARD and presses Enter; B receives and decrypts.
+//   3. PLACEHOLDER: in a DM the input must greet the OTHER (@peer), not you.
+//   4. FULLSCREEN: ⛶ button / double click puts a video tile in full screen;
+//      Esc exits.
+//   5. RESIZE: draggable splitters between panels; widths persist after
+//      reloading the page.
+//   6. ZERO JS errors (pageerror) in the whole session.
 //
-// Ejecutar (servidor ya corriendo en :4000):
+// Run (server already running on :4000):
 //   NODE_EXTRA_CA_CERTS=server/certs/cert.pem node server/test-ux.mjs
 import { chromium } from "playwright";
 
@@ -34,7 +34,7 @@ async function req(path, { method = "GET", token, body } = {}) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Espera (polling) hasta que fn() devuelva true o expire. Devuelve el último valor.
+// Waits (polling) until fn() returns true or expires. Returns the last value.
 async function poll(fn, timeoutMs, intervalMs = 400) {
   const t0 = Date.now();
   let last;
@@ -46,7 +46,7 @@ async function poll(fn, timeoutMs, intervalMs = 400) {
   return last || false;
 }
 
-// Cuenta en el store cuántos mensajes del canal contienen el texto dado
+// Counts in the store how many channel messages contain the given text
 const countInStore = (page, channelId, text) =>
   page.evaluate(([ch, t]) => {
     const s = window.__disclone?.getState();
@@ -54,7 +54,7 @@ const countInStore = (page, channelId, text) =>
     return (s.messages[ch] || []).filter((m) => String(m.content || "").includes(t)).length;
   }, [channelId, text]);
 
-// Cuenta en el DOM cuántos mensajes contienen el texto dado
+// Counts in the DOM how many messages contain the given text
 const countInDom = (page, text) =>
   page.evaluate((t) =>
     [...document.querySelectorAll(".messages .message")].filter((el) =>
@@ -69,7 +69,7 @@ const countInDom = (page, text) =>
   const dmMarker = `SECRETO_${ts}`;
   const rpMarker = `RESPUESTA_${ts}`;
 
-  // ---------- SETUP vía API ----------
+  // ---------- SETUP via API ----------
   const ra = await req("/auth/register", { method: "POST", body: { username: aUser, email: `${aUser}@t.com`, password: "password123" } });
   const rb = await req("/auth/register", { method: "POST", body: { username: bUser, email: `${bUser}@t.com`, password: "password123" } });
   if (!ra.data.accessToken || !rb.data.accessToken) throw new Error("registro falló: " + JSON.stringify(ra.data) + JSON.stringify(rb.data));
@@ -104,7 +104,7 @@ const countInDom = (page, text) =>
       permissions: ["camera", "microphone"],
       viewport: { width: 1280, height: 800 },
     });
-    // U-10: Chromium headless es en-US → la app detectaría EN; fijamos ES.
+    // U-10: headless Chromium is en-US → the app would detect EN; we set ES.
     await ctx.addInitScript(() => { try { localStorage.setItem("disclone:ui:lang", "es"); } catch {} });
     const page = await ctx.newPage();
     const errors = [];
@@ -119,18 +119,18 @@ const countInDom = (page, text) =>
     await page.waitForSelector(".rail-item", { timeout: 20000 });
     return page;
   }
-  // Espera a que el store haya cargado EL servidor correcto. Sin esto, tras un
-  // reload el sidebar puede mostrar aún los canales del servidor anterior
-  // (autoselección de servers[0]) y el clic caía en un canal obsoleto → el
-  // join de voz fallaba en silencio.
+  // Waits until the store has loaded the CORRECT server. Without this, after a
+  // reload the sidebar may still show the previous server's channels
+  // (auto-selection of servers[0]) and the click landed on a stale channel → the
+  // voice join failed silently.
   const waitServerLoaded = (page) =>
     page.waitForFunction((id) => window.__disclone?.getState()?.serverDetail?.server?.id === id, srvId, { timeout: 15000 });
 
   async function enterServerVoice(page) {
-    // Idempotente: si la página YA tiene sesión de voz (p.ej. entró en el paso
-    // 2 y la voz sobrevive a la navegación), cliclar el mismo canal sería un
-    // TOGGLE-OFF (comportamiento correcto de Discord) y la voice-bar
-    // desaparecería. En ese caso no hay que hacer nada.
+    // Idempotent: if the page ALREADY has a voice session (e.g. it entered in
+    // step 2 and voice survives navigation), clicking the same channel would be
+    // a TOGGLE-OFF (correct Discord behavior) and the voice-bar would
+    // disappear. In that case do nothing.
     const inVoice = await page.evaluate(() => window.__disclone?.getState()?.voiceChannelId ?? null);
     if (inVoice) return inVoice;
     await page.locator(`.rail-item[title="${srvName}"]`).click({ timeout: 15000 });
@@ -155,17 +155,17 @@ const countInDom = (page, text) =>
   const pb = await openUser(B, "B");
   console.log("login UI completado (A y B)");
 
-  // ============ 1. DEDUP: sin mensajes duplicados en servidor ============
+  // ============ 1. DEDUP: no duplicate messages in server ============
   console.log("\n— 1. Deduplicación de mensajes —");
-  await enterServerVoice(pa); // A entra al servidor (y voz, se reutiliza luego)
+  await enterServerVoice(pa); // A enters the server (and voice, reused later)
   await openTextChannel(pa);
   await pb.goto(BASE, { waitUntil: "domcontentloaded" }).catch(() => {});
-  await openTextChannel(pb); // B ve #general en vivo
+  await openTextChannel(pb); // B sees #general live
 
   await pa.click(".input-box textarea");
   await pa.keyboard.type(dupMarker);
   await pa.keyboard.press("Enter");
-  // Dejamos tiempo a que lleguen BOTH el socket echo Y la respuesta HTTP
+  // Give time for BOTH the socket echo AND the HTTP response to arrive
   await wait(3000);
 
   const dupAStore = await countInStore(pa, textCh.id, dupMarker);
@@ -178,7 +178,7 @@ const countInDom = (page, text) =>
   if (dupBSeen && dupBStore === 1) ok("B (receptor) recibe el mensaje 1 sola vez");
   else bad("B recibe el mensaje 1 sola vez", new Error(`DOM=${dupBSeen} store=${dupBStore} (esperado ≥1/1)`));
 
-  // ============ 2. RESIZE: splitters arrastrables + persistencia ============
+  // ============ 2. RESIZE: draggable splitters + persistence ============
   console.log("\n— 2. Paneles redimensionables —");
   const nSplitters = await pa.locator(".splitter").count();
   if (nSplitters === 2) ok("existen 2 splitters (sidebar y lista de miembros)");
@@ -199,7 +199,7 @@ const countInDom = (page, text) =>
   if (Number(persisted) >= sideAfter - 3) ok(`anchura persistida en localStorage (${persisted})`);
   else bad("anchura persistida en localStorage", new Error(`valor=${persisted}, esperado ≈${Math.round(sideAfter)}`));
 
-  // Lista de miembros: arrastrar el splitter IZQUIERDA la ensancha
+  // Member list: dragging the splitter LEFT widens it
   const memBefore = await pa.locator(".member-list").evaluate((el) => el.getBoundingClientRect().width);
   const mBox = await pa.locator(".splitter").nth(1).boundingBox();
   await pa.mouse.move(mBox.x + mBox.width / 2, mBox.y + mBox.height / 2);
@@ -211,7 +211,7 @@ const countInDom = (page, text) =>
   if (memAfter >= memBefore + 60) ok(`arrastrar el 2º splitter ensancha la lista de miembros (${Math.round(memBefore)}→${Math.round(memAfter)}px)`);
   else bad("2º splitter ensancha la lista de miembros", new Error(`${Math.round(memBefore)}→${Math.round(memAfter)}px`));
 
-  // Persistencia tras RECARGA real
+  // Persistence after a real RELOAD
   await pa.reload({ waitUntil: "domcontentloaded" });
   await pa.waitForSelector(".rail-item", { timeout: 20000 });
   await enterServerVoice(pa);
@@ -222,7 +222,7 @@ const countInDom = (page, text) =>
     ok(`anchos persisten tras recargar (sidebar ${Math.round(sideReload)}px, miembros ${Math.round(memReload)}px)`);
   else bad("anchos persisten tras recargar", new Error(`sidebar ${Math.round(sideReload)} (esperado ≥${Math.round(sideAfter) - 3}), miembros ${Math.round(memReload)} (esperado ≥${Math.round(memAfter) - 3})`));
 
-  // ============ 3. MD E2E: envío/recepción/descifrado + placeholder ============
+  // ============ 3. DM E2E: sending/receiving/decryption + placeholder ============
   console.log("\n— 3. Mensajes directos E2E —");
   await openDmWith(pa, bUser);
   const placeholder = await pa.getAttribute(".input-box textarea", "placeholder");
@@ -230,7 +230,7 @@ const countInDom = (page, text) =>
     ok(`placeholder del MD saluda al peer ("${placeholder}")`);
   else bad("placeholder del MD", new Error(`valor="${placeholder}", esperaba @${bUser} sin ${aUser}`));
 
-  // A escribe con TECLADO REAL (el repro exacto del bug) y pulsa Enter
+  // A types with a REAL KEYBOARD (the exact repro of the bug) and presses Enter
   await pa.click(".input-box textarea");
   await pa.keyboard.type(dmMarker);
   await pa.keyboard.press("Enter");
@@ -240,7 +240,7 @@ const countInDom = (page, text) =>
   if (aDmSeen && aDmStore === 1) ok("A envía el MD y lo ve 1 vez en claro");
   else bad("A envía y ve su MD", new Error(`DOM=${aDmSeen} store=${aDmStore} (esperado ≥1/1)`));
 
-  // B recibe y DESCIFRA (prueba de extremo a extremo del fix crypto)
+  // B receives and DECRYPTS (end-to-end test of the crypto fix)
   await openDmWith(pb, aUser);
   const bDmSeen = await poll(() => countInDom(pb, dmMarker), 15000);
   const bDmStore = await countInStore(pb, dmChId, dmMarker);
@@ -252,7 +252,7 @@ const countInDom = (page, text) =>
     ok("B recibe el MD DESCIFRADO (texto claro exacto, 1 vez)");
   else bad("B recibe el MD descifrado", new Error(`DOM=${bDmSeen} store=${bDmStore} texto="${bDmText}"`));
 
-  // Sentido inverso: B responde; A lo ve descifrado (clave de B subida al login)
+  // Reverse direction: B replies; A sees it decrypted (B's key uploaded at login)
   await pb.click(".input-box textarea");
   await pb.keyboard.type(rpMarker);
   await pb.keyboard.press("Enter");
@@ -261,9 +261,9 @@ const countInDom = (page, text) =>
   if (aRpSeen && aRpStore === 1) ok("B responde y A lo recibe descifrado (1 vez)");
   else bad("B responde → A recibe", new Error(`DOM=${aRpSeen} store=${aRpStore} (esperado ≥1/1)`));
 
-  // ============ 4. FULLSCREEN: pantalla completa de vídeo/pantalla ============
+  // ============ 4. FULLSCREEN: full-screen video/screen ============
   console.log("\n— 4. Pantalla completa de vídeo —");
-  // A recargó la página en el paso 2 (perdió la voz): ambos reentran al canal
+  // A reloaded the page in step 2 (lost voice): both re-enter the channel
   await enterServerVoice(pa);
   await enterServerVoice(pb);
   await pa.locator('button[title="Encender cámara"]').click({ timeout: 10000 });
@@ -292,14 +292,14 @@ const countInDom = (page, text) =>
   const fsOff = await poll(() => pb.evaluate(() => !document.fullscreenElement), 6000, 300);
   if (fsOff) ok("Esc sale de pantalla completa");
   else {
-    // fallback: el botón 🗙 también debe salir
+    // fallback: the 🗙 button must also exit
     await pb.locator(".video-tile .fs-btn").first().click().catch(() => {});
     const fsOff2 = await poll(() => pb.evaluate(() => !document.fullscreenElement), 4000, 300);
     if (fsOff2) ok("salir de pantalla completa (vía botón 🗙; Esc no funcionó en headless)");
     else bad("salir de pantalla completa", new Error("ni Esc ni el botón 🗙 salieron"));
   }
 
-  // ============ 5. CERO errores JS ============
+  // ============ 5. ZERO JS errors ============
   console.log("\n— 5. Salud general —");
   const allErrors = pages.flatMap((p) => p.__errors.map((e) => `${p.__name}: ${e}`));
   if (allErrors.length === 0) ok("cero errores JS (pageerror) en A y B durante toda la sesión");

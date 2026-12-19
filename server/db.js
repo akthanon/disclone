@@ -10,11 +10,11 @@ export const db = new DatabaseSync(config.dbPath);
 db.exec("PRAGMA journal_mode = WAL");
 db.exec("PRAGMA foreign_keys = ON");
 
-// Pentest #15: la DB contiene hashes bcrypt, emails y ciphertexts. Los
-// archivos se crean con 644 (cualquier usuario local los leía). Se fuerzan
-// 600 en cada arranque (además del chmod puntual ya aplicado a los archivos actuales).
+// Pentest #15: the DB contains bcrypt hashes, emails and ciphertexts. The
+// files were created with 644 (any local user could read them). They are
+// forced to 600 on every startup (in addition to the one-off chmod already applied to the current files).
 for (const suffix of ["", "-wal", "-shm"]) {
-  try { fs.chmodSync(config.dbPath + suffix, 0o600); } catch { /* aún no existe */ }
+  try { fs.chmodSync(config.dbPath + suffix, 0o600); } catch { /* does not exist yet */ }
 }
 
 // ---------- SCHEMA ----------
@@ -148,32 +148,32 @@ CREATE INDEX IF NOT EXISTS idx_friendships_user ON friendships(user_id, friend_i
 CREATE INDEX IF NOT EXISTS idx_friendships_friend ON friendships(friend_id, status);
 `);
 
-// ---------- MIGRACIONES ----------
-// rotated_at: marca refresh tokens ya rotados. Permite una ventana de gracia
-// (ver routes/auth.js) para que dos pestañas que renuevan a la vez con el
-// mismo token no se rechacen mutuamente con 401.
+// ---------- MIGRATIONS ----------
+// rotated_at: marks already-rotated refresh tokens. It allows a grace window
+// (see routes/auth.js) so that two tabs renewing at the same time with the
+// same token don't reject each other with 401.
 try {
   db.exec("ALTER TABLE refresh_tokens ADD COLUMN rotated_at INTEGER");
 } catch {
-  // la columna ya existe (BD creada con el schema nuevo)
+  // the column already exists (DB created with the new schema)
 }
 
-// Pentest #9: token_version permite revocar TODOS los access tokens de un
-// usuario (logout) sin esperar a que caduquen: el JWT firma esta versión y
-// requireAuth la compara con la de la DB. Al hacer logout se incrementa y
-// los tokens emitidos antes quedan invalidados de inmediato.
+// Pentest #9: token_version allows revoking ALL of a user's access tokens
+// (logout) without waiting for them to expire: the JWT signs this version and
+// requireAuth compares it against the one in the DB. On logout it is incremented
+// and tokens issued before are invalidated immediately.
 try {
   db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
 } catch {
-  // la columna ya existe
+  // the column already exists
 }
 
-// R2-1 (ronda 2): overwrites de permisos POR CANAL — allow/deny explícitos
-// para un rol o un miembro concreto, aplicados DESPUÉS de los permisos de rol
-// (orden @everyone → roles asignados → miembro; deny gana dentro de cada
-// capa). Antes los permisos solo se podían denegar con `false` en el mapa
-// JSON de un rol (que ni siquiera se interpretaba) y no había forma de
-// ocultar/restringir un canal concreto.
+// R2-1 (round 2): per-channel permission overwrites — explicit allow/deny
+// for a specific role or member, applied AFTER role permissions
+// (order @everyone → assigned roles → member; deny wins within each
+// layer). Previously permissions could only be denied with `false` in a
+// role's JSON map (which wasn't even interpreted) and there was no way to
+// hide/restrict a specific channel.
 db.exec(`
 CREATE TABLE IF NOT EXISTS channel_overwrites (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -187,8 +187,8 @@ CREATE TABLE IF NOT EXISTS channel_overwrites (
 CREATE INDEX IF NOT EXISTS idx_overwrites_channel ON channel_overwrites(channel_id);
 `);
 
-// R2-9 (ronda 2): baneos por servidor. Un usuario baneado no puede volver a
-// entrar por invite con código válido (join/:code comprueba esta tabla).
+// R2-9 (round 2): per-server bans. A banned user cannot re-enter
+// via invite with a valid code (join/:code checks this table).
 db.exec(`
 CREATE TABLE IF NOT EXISTS server_bans (
   server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -199,24 +199,24 @@ CREATE TABLE IF NOT EXISTS server_bans (
 );
 `);
 
-// R2-4 (ronda 2): fecha de alta en DMs/grupos — permite transferir la
-// propiedad de un group_dm huérfano al miembro MÁS ANTIGUO al eliminar la
-// cuenta de su owner (antes owner_id quedaba a NULL y el grupo era ingobernable).
+// R2-4 (round 2): join date in DMs/groups — allows transferring ownership
+// of an orphaned group_dm to the OLDEST member when deleting the
+// owner's account (previously owner_id was left as NULL and the group was ungovernable).
 try {
   db.exec("ALTER TABLE channel_members ADD COLUMN joined_at INTEGER");
 } catch {
-  // la columna ya existe
+  // the column already exists
 }
 
-// R3-1 (ronda 3): claves E2E POR DISPOSITIVO. users.public_key sigue siendo
-// la clave "principal" (compatibilidad con clientes antiguos y perfiles),
-// pero cada sesión/dispositivo puede registrar su propia clave pública aquí.
-// El cliente cifra los DMs contra TODAS las claves de dispositivo del
-// destinatario (sellos v2, ver client/src/lib/e2e.js), de modo que un mensaje
-// se puede descifrar desde cualquier dispositivo suyo, y rotar la clave en un
-// dispositivo no rompe la recepción en los demás.
-// device_id lo genera el cliente (disclone:deviceid en localStorage) y es
-// estable entre sesiones del mismo navegador/dispositivo.
+// R3-1 (round 3): per-device E2E keys. users.public_key is still the
+// "main" key (compatibility with old clients and profiles),
+// but each session/device can register its own public key here.
+// The client encrypts DMs against ALL of the recipient's device keys
+// (v2 seals, see client/src/lib/e2e.js), so a message
+// can be decrypted from any of their devices, and rotating the key on one
+// device doesn't break reception on the others.
+// device_id is generated by the client (disclone:deviceid in localStorage) and is
+// stable across sessions of the same browser/device.
 db.exec(`
 CREATE TABLE IF NOT EXISTS user_device_keys (
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -232,8 +232,8 @@ CREATE INDEX IF NOT EXISTS idx_device_keys_user ON user_device_keys(user_id);
 export const now = () => Date.now();
 
 export function genDiscriminator() {
-  // Pentest #18: Math.random() no es criptográficamente aleatorio; el
-  // discriminador se genera con el CSPRNG de Node.
+  // Pentest #18: Math.random() is not cryptographically random; the
+  // discriminator is generated with Node's CSPRNG.
   return String(crypto.randomInt(1000, 10000));
 }
 

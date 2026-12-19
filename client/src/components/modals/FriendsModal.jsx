@@ -5,10 +5,10 @@ import { statusClass } from "../common.jsx";
 import useT from "../../lib/useT.js";
 
 /**
- * Modal "Amigos" a lo Discord:
- *  - Buscar usuarios por nombre y enviar/aceptar solicitudes
- *  - Ver amigos con botón "Mensaje" (abre MD directo, cifrado E2E si aplica)
- *  - Gestionar solicitudes entrantes/salientes
+ * Discord-style "Amigos" modal:
+ *  - Search users by name and send/accept requests
+ *  - View friends with a "Mensaje" button (opens a direct DM, E2E encrypted if applicable)
+ *  - Manage incoming/outgoing requests
  */
 export default function FriendsModal({ onClose }) {
   const me = useStore((s) => s.user);
@@ -22,15 +22,15 @@ export default function FriendsModal({ onClose }) {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [results, setResults] = useState(null);
-  const [adding, setAdding] = useState({}); // userId -> true mientras se envía
-  const [pickerFor, setPickerFor] = useState(null); // userId -> selector "añadir a servidor"
+  const [adding, setAdding] = useState({}); // userId -> true while sending
+  const [pickerFor, setPickerFor] = useState(null); // userId -> "add to server" selector
   const searchTimer = useRef(null);
 
   async function refresh() {
     try {
       const d = await api.friends();
       setData({ friends: d.friends || [], incoming: d.incoming || [], outgoing: d.outgoing || [] });
-      // R3-9: el badge del rail (icono 👥) queda sincronizado con la lista real.
+      // R3-9: the rail badge (👥 icon) stays in sync with the real list.
       useStore.getState().setPendingFriendRequests((d.incoming || []).length);
     } catch (e) {
       setToast(e.message || t("friendsLoadFailed"));
@@ -44,15 +44,15 @@ export default function FriendsModal({ onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // R3-7 (coherencia de diálogos): Escape cierra el modal de Amigos igual que
-  // el resto de modales (Shell). Antes este modal era el único sin teclado.
+  // R3-7 (dialog consistency): Escape closes the Friends modal just like
+  // the rest of the modals (Shell). Before this modal was the only one without keyboard.
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // búsqueda con debounce
+  // debounced search
   useEffect(() => {
     clearTimeout(searchTimer.current);
     const query = q.trim();
@@ -141,7 +141,7 @@ export default function FriendsModal({ onClose }) {
     }
   }
 
-  // "1 clic": añade al amigo directamente a un servidor (sin codes ni enlaces).
+  // "1 click": adds the friend directly to a server (no codes or links).
   async function addToServer(server, u) {
     setPickerFor(null);
     try {
@@ -179,7 +179,7 @@ export default function FriendsModal({ onClose }) {
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={t("Amigos")} style={{ width: 640, maxWidth: "95vw" }}>
-        {/* Cabecera con buscador "añadir amigo" siempre visible */}
+        {/* Header with "add friend" search always visible */}
         <div style={{ padding: "16px 20px 12px", borderBottom: "1px solid var(--divider)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
             <h2 style={{ margin: 0 }}>{t("Amigos")}</h2>
@@ -205,9 +205,9 @@ export default function FriendsModal({ onClose }) {
         </div>
 
         {/* Tabs */}
-        {/* Ronda 4 (U-5): clase propia con aspecto de pestañas reales
-            (separación, activo subrayado, hover). Antes eran botones planos
-            pegados que no parecían pestañas. */}
+        {/* Round 4 (U-5): own class with the look of real tabs
+            (separation, active underline, hover). Before they were flat
+            glued-together buttons that did not look like tabs. */}
         <div className="friends-tabs">
           <button className={tab === "amigos" ? "active" : ""} onClick={() => setTab("amigos")}>
             {t("Amigos")} {data.friends.length > 0 && `· ${data.friends.length}`}
@@ -221,7 +221,7 @@ export default function FriendsModal({ onClose }) {
         <div style={{ padding: 20, maxHeight: "55vh", overflowY: "auto" }}>
           {loading && <div style={{ color: "var(--text-muted)" }}>{t("Cargando…")}</div>}
 
-          {/* ---- Amigos ---- */}
+          {/* ---- Friends ---- */}
           {!loading && tab === "amigos" && (
             data.friends.length === 0 ? (
               <div style={{ textAlign: "center", padding: "32px 0", color: "var(--text-muted)" }}>
@@ -265,7 +265,7 @@ export default function FriendsModal({ onClose }) {
             )
           )}
 
-          {/* ---- Solicitudes ---- */}
+          {/* ---- Requests ---- */}
           {!loading && tab === "solicitudes" && (
             <>
               {data.incoming.length === 0 && data.outgoing.length === 0 && (
@@ -317,7 +317,7 @@ export default function FriendsModal({ onClose }) {
             </>
           )}
 
-          {/* ---- Buscar ---- */}
+          {/* ---- Search ---- */}
           {!loading && tab === "buscar" && (
             <>
               {q.trim().length < 2 && (

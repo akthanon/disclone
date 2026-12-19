@@ -10,10 +10,10 @@ import { config } from "../config.js";
 
 const router = Router();
 
-// B7 (QA 2026-12-18): mensajes de validación de NEGOCIO en español — antes se
-// devolvía `error.issues[0].message` tal cual y jerga técnica en inglés
+// B7 (QA 2026-12-18): BUSINESS validation messages in Spanish — previously
+// `error.issues[0].message` was returned as-is and English technical jargon
 // ("Too small: expected string to have >=2 characters", "Invalid input…")
-// llegaba a la UI mezclada con los errores en español.
+// reached the UI mixed with the Spanish errors.
 const RegisterSchema = z.object({
   username: z
     .string()
@@ -21,15 +21,15 @@ const RegisterSchema = z.object({
     .max(32, "El nombre de usuario no puede superar 32 caracteres")
     .regex(/^[a-zA-Z0-9_.]+$/, "El nombre de usuario solo admite letras, números, _ o ."),
   email: z.string().email("El email no tiene un formato válido"),
-  // B8 (QA 2026-12-18): "        " (8 espacios) se aceptaba como contraseña.
-  // Ahora se exige al menos un carácter que no sea espacio.
+  // B8 (QA 2026-12-18): "        " (8 spaces) was accepted as a password.
+  // Now at least one non-space character is required.
   password: z
     .string()
     .min(8, "La contraseña debe tener al menos 8 caracteres")
     .max(128, "La contraseña no puede superar 128 caracteres")
     .refine((v) => /\S/.test(v), { message: "La contraseña no puede contener solo espacios" }),
   // Client-generated X25519 public key (base64) for E2E DMs. Pentest #18:
-  // se valida el formato (antes se aceptaba cualquier cadena no vacía).
+  // the format is validated (previously any non-empty string was accepted).
   publicKey: z.string().refine(isX25519PubB64, {
     message: "publicKey debe ser una clave X25519 en base64 canónico (32 bytes)",
   }).optional(),
@@ -40,9 +40,9 @@ const LoginSchema = z.object({
   password: z.string().min(1, "Falta la contraseña"),
 });
 
-// B7: red de seguridad — si algún issue sobrevive sin mensaje propio (p. ej.
-// un campo nuevo), se degrada a un mensaje de negocio en español en vez de
-// dejar escapar la jerga de Zod en inglés.
+// B7: safety net — if an issue survives without its own message (e.g.
+// a new field), it degrades to a Spanish business message instead of
+// letting Zod's English jargon slip through.
 function registerError(parsed) {
   const issue = parsed.error?.issues?.[0];
   const msg = issue?.message || "";
@@ -51,12 +51,12 @@ function registerError(parsed) {
   return looksTechnical ? "Datos inválidos: revisa el formulario" : msg;
 }
 
-// B2 (QA 2026-12-18): 12 intentos fallidos consecutivos respondían todos 401
-// sin ningún bloqueo → fuerza bruta de contraseñas viable. Ahora: máx. 5
-// intentos FALLIDOS por minuto por (IP + email). Los logins correctos NO
-// cuentan (skipSuccessfulRequests), así que el uso normal ni las suites de
-// prueba (logins correctos, emails únicos) se ven afectadas. El authLimiter
-// global (50/15min por IP+email en index.js) sigue como red de seguridad.
+// B2 (QA 2026-12-18): 12 consecutive failed attempts all returned 401
+// with no lockout → password brute force was feasible. Now: max. 5
+// FAILED attempts per minute per (IP + email). Successful logins do NOT
+// count (skipSuccessfulRequests), so normal use and the test suites
+// (successful logins, unique emails) are unaffected. The global authLimiter
+// (50/15min per IP+email in index.js) remains as a safety net.
 const loginFailLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 5,
@@ -67,10 +67,10 @@ const loginFailLimiter = rateLimit({
   message: { error: "Demasiados intentos fallidos, espera un minuto" },
 });
 
-// Pentest #7: hash bcrypt de marcador (coste 12, igual que las contraseñas
-// reales). Cuando el email NO existe se ejecuta bcrypt.compare contra él para
-// que el tiempo de respuesta sea ~constante: sin esto, un email inexistente
-// respondía en ~3 ms vs ~220 ms de uno existente (enumeración por timing).
+// Pentest #7: bcrypt hash of a placeholder (cost 12, same as real
+// passwords). When the email does NOT exist, bcrypt.compare is run against
+// it so the response time is ~constant: without this, a nonexistent email
+// responded in ~3 ms vs ~220 ms for an existing one (enumeration by timing).
 const DUMMY_HASH = bcrypt.hashSync("disclone-timing-dummy-password", 12);
 
 function createRefreshToken(userId) {
@@ -96,8 +96,8 @@ router.post("/register", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: registerError(parsed) });
   const { username, email, password } = parsed.data;
 
-  // R2 (ítem 8, plan ronda 2): 409s SEPARADOS — un mensaje genérico no deja
-  // a la UI resaltar qué campo está duplicado (username vs email).
+  // R2 (item 8, round 2 plan): SEPARATE 409s — a generic message does not
+  // let the UI highlight which field is duplicated (username vs email).
   const byUsername = db.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(username);
   if (byUsername) return res.status(409).json({ error: "Ese nombre de usuario ya existe", field: "username" });
   const byEmail = db.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(email);
@@ -131,10 +131,10 @@ router.post("/login", loginFailLimiter, async (req, res) => {
   const { email, password } = parsed.data;
 
   const row = db.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE").get(email);
-  // Pentest #7: con email inexistente el handler respondía en ~3 ms (sin
-  // bcrypt) frente a ~220 ms con email existente → enumeración por timing.
-  // Ahora SIEMPRE se ejecuta un bcrypt.compare del mismo coste (dummy si no
-  // hay fila), igualando el tiempo de respuesta en ambos casos.
+  // Pentest #7: with a nonexistent email the handler responded in ~3 ms (no
+  // bcrypt) vs ~220 ms with an existing email → enumeration by timing.
+  // Now a bcrypt.compare of the same cost is ALWAYS run (dummy if there is
+  // no row), equalizing the response time in both cases.
   const ok = row
     ? await bcrypt.compare(password, row.password_hash)
     : (await bcrypt.compare(password, DUMMY_HASH), false);
@@ -146,9 +146,9 @@ router.post("/login", loginFailLimiter, async (req, res) => {
   res.json({ user, ...tokens });
 });
 
-// POST /api/auth/refresh  (rotate refresh token, con ventana de gracia)
-const REFRESH_GRACE_MS = 60_000; // si el token se rotó hace <60s, se acepta reutilizarlo
-const CLEANUP_AFTER_MS = 7 * 24 * 3600 * 1000; // tokens rotados/huérfanos se purgan a los 7 días
+// POST /api/auth/refresh  (rotate refresh token, with grace window)
+const REFRESH_GRACE_MS = 60_000; // if the token was rotated <60s ago, reusing it is accepted
+const CLEANUP_AFTER_MS = 7 * 24 * 3600 * 1000; // rotated/orphaned tokens are purged after 7 days
 
 router.post("/refresh", (req, res) => {
   const { refreshToken } = req.body || {};
@@ -158,20 +158,20 @@ router.post("/refresh", (req, res) => {
   if (!stored || stored.expires_at < now()) {
     return res.status(401).json({ error: "Refresh token inválido" });
   }
-  // Gracia anti-carrera: si el token ya fue rotado hace poco (ej. dos pestañas
-  // renovando a la vez con el mismo token), se permite emitir otro par.
-  // Si la rotación es antigua, es reutilización rancia → rechazar.
+  // Anti-race grace: if the token was already rotated recently (e.g. two tabs
+  // refreshing at the same time with the same token), issuing another pair is
+  // allowed. If the rotation is old, it is stale reuse → reject.
   if (stored.rotated_at && now() - stored.rotated_at > REFRESH_GRACE_MS) {
     return res.status(401).json({ error: "Refresh token inválido" });
   }
-  // rotate: marca el viejo como rotado (se purga después, no inmediatamente)
+  // rotate: marks the old one as rotated (purged later, not immediately)
   db.prepare("UPDATE refresh_tokens SET rotated_at = ? WHERE token = ?").run(now(), hashed);
   const row = db.prepare("SELECT * FROM users WHERE id = ?").get(stored.user_id);
   if (!row) return res.status(401).json({ error: "Usuario no encontrado" });
   const user = rowToUser(row);
   const tokens = issueTokens(user);
 
-  // limpieza perezosa: expirados o rotados hace más de 7 días
+  // lazy cleanup: expired or rotated more than 7 days ago
   const t = now();
   db.prepare(
     "DELETE FROM refresh_tokens WHERE expires_at < ? OR (rotated_at IS NOT NULL AND rotated_at < ?)"
@@ -186,10 +186,10 @@ router.post("/logout", (req, res) => {
   if (refreshToken) {
     db.prepare("DELETE FROM refresh_tokens WHERE token = ?").run(sha256(refreshToken));
   }
-  // Pentest #9: antes el logout solo borraba el refresh token; el access
-  // token seguía siendo válido 15 minutos más (un token copiado sobrevivía
-  // al logout). Si la petición trae un Bearer válido, se incrementa
-  // users.token_version y todo JWT emitido antes deja de funcionar ya.
+  // Pentest #9: previously logout only deleted the refresh token; the access
+  // token stayed valid for 15 more minutes (a copied token survived the
+  // logout). If the request carries a valid Bearer, users.token_version is
+  // incremented and every JWT issued before it stops working immediately.
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (token) {
@@ -198,13 +198,13 @@ router.post("/logout", (req, res) => {
       db.prepare(
         "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ?"
       ).run(payload.sub);
-      // Corta además las sesiones Socket.IO vivas del usuario (handshake
-      // y requireAuth ya rechazan cualquier token de versión anterior).
+      // Also kills the user's live Socket.IO sessions (the handshake
+      // and requireAuth already reject any token from an earlier version).
       const io = req.app.get("io");
       if (io) disconnectUserSockets(io, payload.sub);
     } catch {
-      // token caducado/inválido: no hay nada que revocar aquí (el refresh
-      // anterior, si se envió, ya se ha borrado arriba).
+      // expired/invalid token: there is nothing to revoke here (the previous
+      // refresh, if it was sent, was already deleted above).
     }
   }
   res.json({ ok: true });

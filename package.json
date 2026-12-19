@@ -2,7 +2,7 @@
   "name": "discord-clone",
   "version": "1.0.0",
   "private": true,
-  "description": "Clon de Discord: videollamadas, screen share, E2E encryption, grupos, roles y más.",
+  "description": "Discord clone: voice/video calls, screen share, E2E encryption, groups, roles and more.",
   "workspaces": [
     "server",
     "client"

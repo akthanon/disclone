@@ -1,5 +1,5 @@
-// Real-time test: presence + message:new relay + regresiones del pentest
-// para Socket.IO (#2 pertenencia en subscribe/voice, #9 revocación en logout).
+// Real-time test: presence + message:new relay + pentest regressions
+// for Socket.IO (#2 membership in subscribe/voice, #9 revocation on logout).
 import { io } from "socket.io-client";
 
 const BASE = "https://localhost:4000";
@@ -46,7 +46,7 @@ function waitForConnect(socket, timeoutMs = 4000) {
   const detail = await req(`/servers/${srvId}`, { token: aTok });
   const ch = detail.data.channels.find((x) => x.type === "text");
   const vch = detail.data.channels.find((x) => x.type === "voice");
-  // let b join so it can read (c NO se une: es el usuario foráneo de R2)
+  // let b join so it can read (c does NOT join: it is R2's outsider user)
   const inv = await req(`/servers/${srvId}/invite`, { method: "POST", token: aTok });
   await req(`/servers/join/${inv.data.code}`, { method: "POST", token: bTok });
 
@@ -55,15 +55,15 @@ function waitForConnect(socket, timeoutMs = 4000) {
   const sc = connect(cTok);
   await Promise.all([waitForConnect(sa), waitForConnect(sb), waitForConnect(sc)]);
 
-  // ---- presencia (funcionalidad original) ----
+  // ---- presence (original functionality) ----
   let gotPresence = false;
   sb.on("presence:update", () => { gotPresence = true; });
 
-  // ---- R2 (#2): subscribe SOLO con pertenencia ----
+  // ---- R2 (#2): subscribe ONLY with membership ----
   let gotB = null, gotC = null;
   sa.emit("channel:subscribe", [ch.id]);
   sb.emit("channel:subscribe", [ch.id]);
-  sc.emit("channel:subscribe", [ch.id]); // c no es miembro → debe ignorarse
+  sc.emit("channel:subscribe", [ch.id]); // c is not a member → must be ignored
   await wait(300);
   sb.on("message:new", ({ message }) => { if (!gotB && message.content === "ping en vivo") gotB = message; });
   sc.on("message:new", ({ message }) => { if (!gotC && message.content === "ping en vivo") gotC = message; });
@@ -74,7 +74,7 @@ function waitForConnect(socket, timeoutMs = 4000) {
   if (!gotC) ok("R2(#2): foráneo NO recibe message:new (subscribe sin pertenencia ignorado)");
   else bad("R2 foráneo", new Error("carla-foránea recibió mensaje de canal ajeno"));
 
-  // ---- R2 (#2): voice:signal solo entre usuarios en el MISMO canal de voz ----
+  // ---- R2 (#2): voice:signal only between users in the SAME voice channel ----
   sa.emit("voice:join", { channelId: vch.id });
   sb.emit("voice:join", { channelId: vch.id });
   await wait(400);
@@ -85,7 +85,7 @@ function waitForConnect(socket, timeoutMs = 4000) {
   });
   sa.emit("voice:signal", { to: bId, data: { sdp: "oferta-real" } });
   await wait(500);
-  sc.emit("voice:signal", { to: bId, data: { sdp: "senal-injected" } }); // c NO está en el canal de voz
+  sc.emit("voice:signal", { to: bId, data: { sdp: "senal-injected" } }); // c is NOT in the voice channel
   await wait(700);
   if (realSig && realSig.from === a.data.user.id) ok("R2(#2): voice:signal se retransmite entre mismos usuarios del canal de voz");
   else bad("R2 signal real", new Error("bob no recibió la señal legítima"));
@@ -95,7 +95,7 @@ function waitForConnect(socket, timeoutMs = 4000) {
   sa.close(); sb.close(); sc.close();
   await wait(200);
 
-  // ---- R9 (#9): logout revoca la sesión Socket.IO (viva + reconexión) ----
+  // ---- R9 (#9): logout revokes the Socket.IO session (live + reconnection) ----
   {
     const d = await req("/auth/register", { method: "POST", body: { username: `rt_d_${ts}`, email: `rt_d_${ts}@t.com`, password: "password123" } });
     const sd = connect(d.data.accessToken);
@@ -104,7 +104,7 @@ function waitForConnect(socket, timeoutMs = 4000) {
     await waitForConnect(sd);
     const lo = await req("/auth/logout", { method: "POST", token: d.data.accessToken, body: { refreshToken: d.data.refreshToken } });
     await wait(500);
-    // reconexión con el mismo (ya revocado) token → rechazada en el handshake
+    // reconnection with the same (already revoked) token → rejected at the handshake
     const sd2 = connect(d.data.accessToken);
     let reconnectErr = null;
     try { await waitForConnect(sd2, 2500); } catch (e) { reconnectErr = e; }
@@ -119,17 +119,17 @@ function waitForConnect(socket, timeoutMs = 4000) {
   else bad("presencia", new Error("bob no recibió presence:update"));
 
   // ==================================================================
-  // REMEDIACIÓN RONDA 2 — regresiones de Socket.IO (R2-1 tiempo real,
-  // R2-3 eventos de canales, R2-12 presence:set validado)
+  // ROUND 2 REMEDIATION — Socket.IO regressions (R2-1 real time,
+  // R2-3 channel events, R2-12 validated presence:set)
   // ==================================================================
 
-  // ---- R2-1: deny VIEW_CHANNEL corta el acceso en tiempo real ----
+  // ---- R2-1: deny VIEW_CHANNEL cuts access in real time ----
   {
     const ch3 = (await req(`/channels/server/${srvId}`, { method: "POST", token: aTok, body: { name: `oculto_${ts}` } })).data.channel;
     const sa2 = connect(aTok);
     const sb2 = connect(bTok);
     await Promise.all([waitForConnect(sa2), waitForConnect(sb2)]);
-    // con permiso: b recibe el mensaje
+    // with permission: b receives the message
     sa2.emit("channel:subscribe", [ch3.id]);
     sb2.emit("channel:subscribe", [ch3.id]);
     await wait(200);
@@ -137,16 +137,16 @@ function waitForConnect(socket, timeoutMs = 4000) {
     sb2.on("message:new", ({ message }) => { if (message.content === "ping oculto 1") recvBefore = message; });
     await req(`/channels/${ch3.id}/messages`, { method: "POST", token: aTok, body: { content: "ping oculto 1" } });
     await wait(800);
-    // owner niega VIEW_CHANNEL a b EN ESE canal
+    // owner denies VIEW_CHANNEL to b IN THAT channel
     const deny = await req(`/channels/${ch3.id}/permissions/${bId}`, { method: "PUT", token: aTok, body: { targetType: "member", deny: ["VIEW_CHANNEL"] } });
     await wait(300);
-    // OJO: b NO se desuscribe — sigue en la sala desde antes. El servidor
-    // debe HABERLO EXPULSADO (enforceChannelAccess); el relay no debe pasar.
+    // NOTE: b does NOT unsubscribe — it has been in the room since before. The
+    // server MUST HAVE EVICTED it (enforceChannelAccess); the relay must not pass.
     let recvAfter = null;
     sb2.on("message:new", ({ message }) => { if (message.content === "ping oculto 2") recvAfter = message; });
     await req(`/channels/${ch3.id}/messages`, { method: "POST", token: aTok, body: { content: "ping oculto 2" } });
     await wait(800);
-    // se quita el overwrite → b resuscribe (ahora sí tiene acceso) y recibe
+    // the overwrite is removed → b resubscribes (now it does have access) and receives
     const undeny = await req(`/channels/${ch3.id}/permissions/${bId}?targetType=member`, { method: "DELETE", token: aTok });
     await wait(300);
     sb2.emit("channel:subscribe", [ch3.id]);
@@ -161,7 +161,7 @@ function waitForConnect(socket, timeoutMs = 4000) {
     sa2.close(); sb2.close();
   }
 
-  // ---- R2-3: channel:added llega al miembro del group-dm al instante ----
+  // ---- R2-3: channel:added reaches the group-dm member instantly ----
   {
     await req("/friends", { method: "POST", token: aTok, body: { userId: bId } });
     await req(`/friends/${a.data.user.id}/accept`, { method: "POST", token: bTok });
@@ -178,16 +178,16 @@ function waitForConnect(socket, timeoutMs = 4000) {
     sb3.close();
   }
 
-  // ---- R2-12: presence:set valida status (whitelist) y customStatus ----
+  // ---- R2-12: presence:set validates status (whitelist) and customStatus ----
   {
     const d2 = await req("/auth/register", { method: "POST", body: { username: `rt_p_${ts}`, email: `rt_p_${ts}@t.com`, password: "password123" } });
     const sd = connect(d2.data.accessToken);
     await waitForConnect(sd);
-    // valores inválidos → ignorados en silencio (status sigue 'online')
+    // invalid values → silently ignored (status stays 'online')
     sd.emit("presence:set", { status: "banana", customStatus: "x".repeat(200) });
     await wait(500);
     const me1 = await req("/users/me", { token: d2.data.accessToken });
-    // válido → aplicado
+    // valid → applied
     sd.emit("presence:set", { status: "dnd", customStatus: "r2 ok" });
     await wait(500);
     const me2 = await req("/users/me", { token: d2.data.accessToken });

@@ -2,9 +2,9 @@ import React from "react";
 import useStore from "../store/store.js";
 import useT from "../lib/useT.js";
 
-// R3-7 (ronda 3): los items del rail eran <div> clicable SIN rol ni foco de
-// teclado (inaccesibles para usuarios de teclado / lectores de pantalla).
-// role="button" + tabIndex + Enter/Espacio los hace operativos.
+// R3-7 (round 3): rail items were clickable <div>s WITHOUT a role or keyboard
+// focus (inaccessible for keyboard users / screen readers).
+// role="button" + tabIndex + Enter/Space make them operable.
 function pressKey(e, fn) {
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
@@ -15,7 +15,7 @@ function pressKey(e, fn) {
 export default function ServerRail() {
   const servers = useStore((s) => s.servers);
   const currentServerId = useStore((s) => s.currentServerId);
-  // R3-9 (ronda 3): badge con las solicitudes de amistad entrantes pendientes.
+  // R3-9 (round 3): badge with the pending incoming friend requests.
   const pendingFriendRequests = useStore((s) => s.pendingFriendRequests);
   const { selectServer, openModal } = useStore();
   const t = useT();
@@ -28,9 +28,9 @@ export default function ServerRail() {
     openMobileDrawerIfNarrow();
   }
 
-  // P2-10 (QA 2026-12-18): en móvil, tocar un icono del rail debe abrir el
-  // drawer de canales automáticamente (antes exigía pulsar ☰ además). Se
-  // hace DESPUÉS de selectServer porque selectChannel cierra los drawers.
+  // P2-10 (QA 2026-12-18): on mobile, tapping a rail icon must open the
+  // channel drawer automatically (before it required pressing ☰ as well). It
+  // is done AFTER selectServer because selectChannel closes the drawers.
   function openMobileDrawerIfNarrow() {
     try {
       if (window.innerWidth < 768) {
@@ -39,7 +39,7 @@ export default function ServerRail() {
     } catch {}
   }
 
-  // A2 (QA 2026-12-18): landmark <nav> con nombre accesible.
+  // A2 (QA 2026-12-18): <nav> landmark with accessible name.
   return (
     <nav className="server-rail" aria-label={t("navServersAria")}>
       {/* Home / DMs button */}
@@ -58,7 +58,7 @@ export default function ServerRail() {
 
       <div className="rail-divider" />
 
-      {/* Amigos (acceso directo al modal de amigos/solicitudes/búsqueda) */}
+      {/* Friends (shortcut to the friends/requests/search modal) */}
       <div
         role="button"
         tabIndex={0}
@@ -115,8 +115,8 @@ export default function ServerRail() {
         onClick={() => openModal("joinServer")}
         onKeyDown={(e) => pressKey(e, () => openModal("joinServer"))}
       >
-        {/* Ronda 4 (U-8): iconos intercambados — 🏢 = unirse a uno existente,
-            + = crear uno nuevo (leía mejor al revés que como estaba). */}
+        {/* Round 4 (U-8): icons swapped — 🏢 = join an existing one,
+            + = create a new one (it read better the other way than before). */}
         🏢
       </div>
       <div

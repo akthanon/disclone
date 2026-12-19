@@ -28,17 +28,17 @@ export function getServerRoles(serverId) {
 }
 
 // Compute the effective permission bitmask for a user in a server.
-// Owner => ADMIN. Otherwise: @everyone + los roles ASIGNADOS al miembro
-// (antes se sumaban los permisos de TODOS los roles del servidor, así que
-// cualquier miembro heredaraba MANAGE_SERVER/MANAGE_CHANNELS del rol Admin).
+// Owner => ADMIN. Otherwise: @everyone + the roles ASSIGNED to the member
+// (before, permissions of ALL server roles were summed, so every member
+// inherited MANAGE_SERVER/MANAGE_CHANNELS from the Admin role).
 //
-// R2-1 (ronda 2):
-//  - un permiso con `false` explícito en el mapa de un rol es un DENY que
-//    gana a los grants (baseline incluido);
-//  - si se pasa `channelId`, se aplican además los channel overwrites
-//    (tabla channel_overwrites: allow/deny por rol o por miembro) en el orden
-//    @everyone → roles asignados → miembro. El owner siempre obtiene
-//    ADMINISTRATOR_ALL (los overwrites no le afectan, igual que en Discord).
+// R2-1 (round 2):
+//  - a permission with an explicit `false` in a role's map is a DENY that
+//    beats grants (baseline included);
+//  - if `channelId` is passed, the channel overwrites are also applied
+//    (channel_overwrites table: allow/deny per role or per member) in the order
+//    @everyone → assigned roles → member. The owner always gets
+//    ADMINISTRATOR_ALL (overwrites don't affect them, same as Discord).
 export function computePermissions(serverId, userId, channelId = null) {
   const server = db.prepare("SELECT * FROM servers WHERE id = ?").get(serverId);
   if (!server) return 0n;
@@ -50,7 +50,7 @@ export function computePermissions(serverId, userId, channelId = null) {
   let granted = 0n;
   let denied = 0n;
   for (const role of roles) {
-    // @everyone aplica a todos; el resto solo si está asignado al miembro.
+    // @everyone applies to all; the rest only if assigned to the member.
     if (role.name !== "@everyone" && !roleIds.has(role.id)) continue;
     const map = safeParse(role.permissions);
     granted |= permMapToBigInt(map);
@@ -58,22 +58,22 @@ export function computePermissions(serverId, userId, channelId = null) {
   }
   // Always grant baseline so members can see/type by default
   granted |= permMapToBigInt(DEFAULT_ROLE_PERMISSIONS);
-  let value = granted & ~denied; // el deny explícito de un rol gana al grant
+  let value = granted & ~denied; // an explicit role deny wins over the grant
 
   if (channelId != null) value = applyChannelOverwrites(channelId, value, userId, roleIds, everyoneRoleIds);
   return value;
 }
 
-// R2-1: aplica los overwrites de un canal sobre el bitmask base. Capas en
-// orden @everyone → roles del usuario → overwrite directo del usuario; dentro
-// de cada capa el deny se aplica primero y el allow después (igual que Discord:
-// una capa posterior pisa a la anterior).
+// R2-1: applies a channel's overwrites on top of the base bitmask. Layers in
+// order @everyone → user's roles → user's direct overwrite; within each layer
+// the deny is applied first and the allow after (same as Discord: a later
+// layer overrides the previous one).
 function applyChannelOverwrites(channelId, base, userId, roleIds, everyoneRoleIds) {
   const rows = db.prepare("SELECT * FROM channel_overwrites WHERE channel_id = ?").all(channelId);
   if (!rows.length) return base;
   let evAllow = 0n, evDeny = 0n; // @everyone
-  let rAllow = 0n, rDeny = 0n;   // roles asignados al usuario
-  let mAllow = 0n, mDeny = 0n;   // overwrite directo del usuario
+  let rAllow = 0n, rDeny = 0n;   // roles assigned to the user
+  let mAllow = 0n, mDeny = 0n;   // user's direct overwrite
   for (const r of rows) {
     const allow = BigInt(r.allow || 0);
     const deny = BigInt(r.deny || 0);
@@ -96,17 +96,17 @@ function safeParse(s) {
   try { return JSON.parse(s || "{}"); } catch { return {}; }
 }
 
-// R2-1: `channelId` opcional → tiene en cuenta los overwrites de ESE canal
-// (p. ej. userCan(srv, u, "SEND_MESSAGES", canal) con SEND_MESSAGES denegado
-// solo en ese canal devuelve false).
+// R2-1: optional `channelId` → takes THAT channel's overwrites into account
+// (e.g. userCan(srv, u, "SEND_MESSAGES", channel) with SEND_MESSAGES denied
+// only in that channel returns false).
 export function userCan(serverId, userId, permName, channelId = null) {
-  // B3 (QA 2026-12-18): IDOR — computePermissions aplicaba el baseline
-  // (CREATE_INVITE incluido) a CUALQUIER usuario, aun sin membresía, así que
-  // un no-miembro podía crear invites de cualquier servidor (201) mientras
-  // GET/miembros/canales devolvían 403. Ahora: sin membresía no hay
-  // permisos. El owner siempre los conserva (aunque no figurara en
-  // server_members); los flujos normales (unirse por invite, transferir)
-  // ya crean/mantienen la membresía antes de comprobar permisos.
+  // B3 (QA 2026-12-18): IDOR — computePermissions applied the baseline
+  // (CREATE_INVITE included) to ANY user, even without membership, so a
+  // non-member could create invites for any server (201) while
+  // GET/members/channels returned 403. Now: without membership there are
+  // no permissions. The owner always keeps them (even if not listed in
+  // server_members); normal flows (join via invite, transfer)
+  // already create/maintain membership before checking permissions.
   const serverRow = db.prepare("SELECT owner_id FROM servers WHERE id = ?").get(serverId);
   if (!serverRow) return false;
   if (serverRow.owner_id !== userId && !isMember(serverId, userId)) return false;
@@ -114,10 +114,10 @@ export function userCan(serverId, userId, permName, channelId = null) {
   return hasPermission(granted, PERM[permName]);
 }
 
-// R2-1: acceso de LECTURA a un canal:
-//  - DM/group DM → ser miembro del canal (channel_members).
-//  - canal de servidor → ser miembro del servidor Y tener VIEW_CHANNEL
-//    (un overwrite con deny VIEW_CHANNEL oculta el canal a los afectados).
+// R2-1: READ access to a channel:
+//  - DM/group DM → being a member of the channel (channel_members).
+//  - server channel → being a member of the server AND having VIEW_CHANNEL
+//    (an overwrite denying VIEW_CHANNEL hides the channel from those affected).
 export function canReadChannelRow(channel, userId) {
   if (!channel) return false;
   if (channel.server_id === null) {
@@ -157,10 +157,10 @@ export function serializeMember(serverId, userId) {
 }
 
 export function rowToPublic(row) {
-  // R3-1: además de la clave principal (users.public_key, compatibilidad),
-  // se exponen TODAS las claves registradas por dispositivo en
-  // user_device_keys. El cliente las usa para cifrar DMs contra cada
-  // dispositivo del destinatario (sellos v2 en client/src/lib/e2e.js).
+  // R3-1: in addition to the main key (users.public_key, for compatibility),
+  // ALL keys registered per device are exposed from user_device_keys. The
+  // client uses them to encrypt DMs against each of the recipient's devices
+  // (v2 envelopes in client/src/lib/e2e.js).
   const deviceKeys = db
     .prepare("SELECT public_key FROM user_device_keys WHERE user_id = ?")
     .all(row.id)
@@ -172,8 +172,8 @@ export function rowToPublic(row) {
     username: row.username,
     discriminator: row.discriminator,
     avatarUrl: row.avatar_url,
-    // La public key NO es PII (es pública) y el cliente la necesita del
-    // listado de miembros de un DM para cifrar E2E (ver lib/e2e.js).
+    // The public key is NOT PII (it's public) and the client needs it from
+    // a DM's member list to encrypt E2E (see lib/e2e.js).
     publicKey: row.public_key,
     publicKeys,
     status: row.status,

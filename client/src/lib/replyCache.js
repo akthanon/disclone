@@ -1,10 +1,11 @@
 import api from "./api.js";
 
-// R3-4 (ronda 3): caché de mensajes citados (reply). El preview "↩ autor:
-// fragmento" necesita el contenido del mensaje referenciado, que puede no
-// estar en el histórico ya cargado del canal (p. ej. respuestas entre
-// canales o tras recargar). Se pide una vez a GET /api/messages/:id y se
-// memoriza; si falla (404/403/red) se descarta la entrada para reintentar.
+// R3-4 (round 3): cache of quoted (reply) messages. The "↩ author:
+// fragment" preview needs the content of the referenced message, which may
+// not be in the channel's already loaded history (e.g. replies across
+// channels or after reloading). It is fetched once from GET /api/messages/:id
+// and memorized; if it fails (404/403/network) the entry is discarded to
+// allow a retry.
 const cache = new Map(); // messageId -> Promise<message|null>
 
 export function replyPreview(id) {

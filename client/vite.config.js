@@ -8,8 +8,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // El servidor Node corre en HTTPS (cert autofirmado) para dar contexto
-      // seguro a Web Crypto / cámara / micrófono. `secure: false` acepta ese cert.
+      // The Node server runs on HTTPS (self-signed cert) to provide a secure
+      // context for Web Crypto / camera / microphone. `secure: false` accepts that cert.
       "/api": { target: "https://localhost:4000", changeOrigin: true, secure: false },
       "/uploads": { target: "https://localhost:4000", changeOrigin: true, secure: false },
       "/socket.io": { target: "https://localhost:4000", ws: true, changeOrigin: true, secure: false },

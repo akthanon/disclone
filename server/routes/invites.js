@@ -3,13 +3,13 @@ import { db } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { userCan } from "../lib/membership.js";
 
-// R2-13 (ronda 2): los invites creados eran IRREVOCABLES — un código filtrado
-// seguía funcionando para siempre aunque el owner quisiera cortarlo. Este
-// router (montado en /api/invites) permite revocar un invite concreto.
+// R2-13 (round 2): created invites were IRREVOCABLE — a leaked code
+// kept working forever even if the owner wanted to cut it off. This
+// router (mounted at /api/invites) allows revoking a specific invite.
 const router = Router();
 
-// DELETE /api/invites/:code  (el creador del invite o quien tenga
-// MANAGE_SERVER en el servidor de destino)
+// DELETE /api/invites/:code  (the invite's creator or whoever has
+// MANAGE_SERVER on the destination server)
 router.delete("/:code", requireAuth, (req, res) => {
   const code = String(req.params.code || "").trim();
   if (!code) return res.status(400).json({ error: "Código requerido" });

@@ -13,8 +13,8 @@ function getIo(req) {
   try { return req.app.get("io"); } catch { return null; }
 }
 
-// Normaliza un nombre de canal al estilo Discord: minúsculas, espacios →
-// guiones, sin caracteres raros. Devuelve "" si queda vacío (inválido).
+// Normalizes a channel name to the Discord style: lowercase, spaces →
+// dashes, no weird characters. Returns "" if it ends up empty (invalid).
 function sanitizeChannelName(raw) {
   return String(raw || "")
     .trim()
@@ -26,12 +26,12 @@ function sanitizeChannelName(raw) {
     .slice(0, 100);
 }
 
-// R3-12 (ronda 3): nombres de canal DUPLICADOS dentro del mismo servidor
-// (case-insensitive; el pentest encontró dos "#general") hacían la UI
-// ambigua e imposible de recorrer. Se exige unicidad POR TIPO de canal:
-// un "general" de texto y un "General" de voz pueden convivir (exactamente
-// lo que crea un servidor nuevo), pero no dos canales del MISMO tipo con
-// el mismo nombre (la comparación es case-insensitive vía COLLATE NOCASE).
+// R3-12 (round 3): DUPLICATE channel names within the same server
+// (case-insensitive; the pentest found two "#general") made the UI
+// ambiguous and impossible to navigate. Uniqueness is required PER
+// channel type: a text "general" and a voice "General" can coexist
+// (exactly what a new server creates), but not two channels of the SAME
+// type with the same name (comparison is case-insensitive via COLLATE NOCASE).
 function channelNameTaken(serverId, type, name, exceptChannelId = null) {
   const base =
     "SELECT id FROM channels WHERE server_id = ? AND type = ? AND name = ? COLLATE NOCASE";
@@ -42,8 +42,8 @@ function channelNameTaken(serverId, type, name, exceptChannelId = null) {
   return rows.length > 0;
 }
 
-// Avisa a TODOS los miembros de un servidor de un cambio en sus canales
-// (crear/editar/borrar). Se emite a las salas user:<id> de cada miembro.
+// Notifies ALL members of a server about a change in their channels
+// (create/edit/delete). Emitted to each member's user:<id> rooms.
 function broadcastChannelEvent(req, serverId, event, payload) {
   const io = getIo(req);
   if (!io || serverId == null) return;
@@ -53,8 +53,8 @@ function broadcastChannelEvent(req, serverId, event, payload) {
   for (const r of rows) io.to(`user:${r.user_id}`).emit(event, payload);
 }
 
-// R2-3 (ronda 2): amistad aceptada en cualquier dirección. Se usa para
-// exigir que TODOS los destinatarios de un group-dm sean amigos del creador.
+// R2-3 (round 2): friendship accepted in either direction. Used to
+// require that ALL recipients of a group-dm be friends with the creator.
 function areFriends(a, b) {
   return !!db
     .prepare(
@@ -64,19 +64,19 @@ function areFriends(a, b) {
     .get(a, b, b, a);
 }
 
-// Emite un evento a las salas user:<id> de todos los miembros de un canal
-// (DM/grupo). Usado para channel:added / channel:removed.
+// Emits an event to the user:<id> rooms of all members of a channel
+// (DM/group). Used for channel:added / channel:removed.
 function emitToChannelMembers(io, channelId, event, payload) {
   if (!io) return;
   const rows = db.prepare("SELECT user_id FROM channel_members WHERE channel_id = ?").all(channelId);
   for (const r of rows) io.to(`user:${r.user_id}`).emit(event, payload);
 }
 
-// Ronda 4 (U-4): miembros públicos de un canal DM/grupo (username, avatar y
-// claves públicas). La lista GET /api/channels y el evento channel:added los
-// incluyen para que la barra lateral muestre el NOMBRE de la conversación
-// desde el primer render. Antes el label solo se resolvía con channelMeta
-// (que se rellena al ABRIR el canal) → los DM salían como "MD" hasta entrar.
+// Round 4 (U-4): public members of a DM/group channel (username, avatar
+// and public keys). The GET /api/channels list and the channel:added
+// event include them so the sidebar shows the conversation NAME from
+// the first render. Before, the label was only resolved via channelMeta
+// (filled in when OPENING the channel) → DMs showed as "MD" until entered.
 export function dmChannelMembers(channelId) {
   return db
     .prepare("SELECT user_id FROM channel_members WHERE channel_id = ?")
@@ -88,10 +88,10 @@ export function dmChannelMembers(channelId) {
     .filter(Boolean);
 }
 
-// R2-5 (ronda 2): valida el parentId de un canal. Devuelve mensaje de error
-// o null. Reglas: la categoría debe existir, ser type='category', pertenecer
-// al MISMO servidor, no ser el propio canal, no tener ella ya una categoría
-// padre (nada de cadenas), y una categoría no puede tener padre.
+// R2-5 (round 2): validates a channel's parentId. Returns an error
+// message or null. Rules: the category must exist, be type='category',
+// belong to the SAME server, not be the channel itself, not already have
+// a parent category (no chains), and a category cannot have a parent.
 function validateParentChannel(serverId, channelId, newType, parentId) {
   if (parentId === channelId) return "Un canal no puede ser su propia categoría";
   const parent = db.prepare("SELECT * FROM channels WHERE id = ?").get(parentId);
@@ -102,7 +102,7 @@ function validateParentChannel(serverId, channelId, newType, parentId) {
   return null;
 }
 
-// R2-1: convierte nombres de permiso a bitmask; null si alguno es desconocido.
+// R2-1: converts permission names to a bitmask; null if any is unknown.
 function permNamesToMask(names) {
   let mask = 0n;
   for (const n of names || []) {
@@ -112,8 +112,8 @@ function permNamesToMask(names) {
   return mask;
 }
 
-// Exportada: friends.js la reutiliza (R3-5) para notificar el DM creado al
-// aceptarse una amistad con el mismo formato que POST /channels/dm.
+// Exported: friends.js reuses it (R3-5) to notify about the created DM
+// when a friendship is accepted, with the same format as POST /channels/dm.
 export function serializeChannel(c, userId) {
   return {
     id: c.id,
@@ -128,7 +128,7 @@ export function serializeChannel(c, userId) {
   };
 }
 
-// U-4 (ronda 4): canal DM/grupo con sus miembros (para el label en el rail).
+// U-4 (round 4): DM/group channel with its members (for the label in the rail).
 export function serializeChannelWithMembers(c, userId) {
   return { ...serializeChannel(c, userId), members: dmChannelMembers(c.id) };
 }
@@ -137,9 +137,9 @@ export function serializeChannelWithMembers(c, userId) {
 router.get("/:id", requireAuth, (req, res) => {
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(req.params.id);
   if (!channel) return res.status(404).json({ error: "Canal no encontrado" });
-  // Pentest #4 (misma clase IDOR): los canales de servidor exigen ser miembro
-  // del servidor; R2-1 añade además VIEW_CHANNEL (un overwrite con deny
-  // oculta también la lectura de metadatos de ESE canal).
+  // Pentest #4 (same IDOR class): server channels require being a member
+  // of the server; R2-1 additionally adds VIEW_CHANNEL (a deny overwrite
+  // also hides metadata reading of THAT channel).
   if (!canReadChannelRow(channel, req.user.id))
     return res.status(403).json({ error: "Sin acceso" });
   let members = [];
@@ -149,8 +149,8 @@ router.get("/:id", requireAuth, (req, res) => {
       .all(channel.id)
       .map((r) => {
         const u = db.prepare("SELECT * FROM users WHERE id = ?").get(r.user_id);
-        // Pentest #5: rowToPublic (sin email); conserva publicKey porque el
-        // cliente la usa para cifrar E2E con el peer del DM.
+        // Pentest #5: rowToPublic (no email); keeps publicKey because the
+        // client uses it to encrypt E2E with the DM peer.
         return u ? rowToPublic(u) : null;
       })
       .filter(Boolean);
@@ -173,18 +173,18 @@ router.post("/server/:serverId", requireAuth, (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Datos inválidos" });
   const name = sanitizeChannelName(parsed.data.name);
   if (!name || name.length < 2) return res.status(400).json({ error: "Nombre de canal inválido (usa letras, números, - o _)" });
-  // R3-12: sin nombres duplicados del mismo tipo en el servidor (409).
+  // R3-12: no duplicate names of the same type in the server (409).
   if (channelNameTaken(Number(serverId), parsed.data.type, name))
     return res.status(409).json({ error: "Ya existe un canal con ese nombre en este servidor" });
-  // R2-5 (ronda 2): el parentId se validaba como número y nada más: se podía
-  // apuntar a un canal inexistente, a un canal de OTRO servidor, a un canal
-  // que no es categoría o a sí mismos en PATCH → UI con canales colgando de
-  // nada. Ahora se exige categoría real del mismo servidor.
+  // R2-5 (round 2): parentId was only validated as a number: it could point
+  // to a nonexistent channel, a channel from ANOTHER server, a channel that
+  // is not a category, or to itself in PATCH → UI with channels hanging off
+  // nothing. Now a real category from the same server is required.
   if (parsed.data.parentId != null) {
     const pErr = validateParentChannel(Number(serverId), null, parsed.data.type, parsed.data.parentId);
     if (pErr) return res.status(400).json({ error: pErr });
   }
-  // el canal nuevo se coloca al final del servidor
+  // the new channel is placed at the end of the server
   const maxPos = db
     .prepare("SELECT COALESCE(MAX(position), -1) p FROM channels WHERE server_id = ?")
     .get(serverId).p;
@@ -197,7 +197,7 @@ router.post("/server/:serverId", requireAuth, (req, res) => {
   res.status(201).json(payload);
 });
 
-// PATCH /api/channels/:id  (renombrar / tema / posición / categoría)
+// PATCH /api/channels/:id  (rename / topic / position / category)
 const PatchSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   topic: z.string().max(500).optional(),
@@ -211,14 +211,14 @@ router.patch("/:id", requireAuth, (req, res) => {
     if (!userCan(channel.server_id, req.user.id, "MANAGE_CHANNELS"))
       return res.status(403).json({ error: "Sin permiso" });
   } else if (channel.owner_id !== req.user.id) {
-    // MD/grupo: solo su dueño puede editarlo (renombre de grupo)
+    // DM/group: only its owner can edit it (group rename)
     return res.status(403).json({ error: "Sin permiso" });
   }
   const parsed = PatchSchema.safeParse(req.body || {});
   if (!parsed.success) return res.status(400).json({ error: "Datos inválidos" });
   const { name, topic, position, parentId } = parsed.data;
-  // R2-5: misma validación que en la creación (categoría existente, del mismo
-  // servidor, sinauto-parent, categorías sin padre).
+  // R2-5: same validation as on creation (existing category, from the same
+  // server, no self-parent, categories without parent).
   if (parentId !== undefined && parentId !== null) {
     const pErr = validateParentChannel(channel.server_id, channel.id, channel.type, parentId);
     if (pErr) return res.status(400).json({ error: pErr });
@@ -226,7 +226,7 @@ router.patch("/:id", requireAuth, (req, res) => {
   if (name !== undefined) {
     const clean = sanitizeChannelName(name);
     if (!clean || clean.length < 2) return res.status(400).json({ error: "Nombre de canal inválido" });
-    // R3-12: al renombrar también se exige unicidad (excluyendo el propio canal).
+    // R3-12: uniqueness is also required when renaming (excluding the channel itself).
     if (
       channel.server_id !== null &&
       channelNameTaken(channel.server_id, channel.type, clean, channel.id)
@@ -254,14 +254,14 @@ router.delete("/:id", requireAuth, (req, res) => {
     return res.status(403).json({ error: "Sin permiso" });
   }
 
-  // Limpieza completa: adjuntos en disco + mensajes + el canal (el CASCADE de
-  // la DB borra attachments/reactions/read_states/channel_members/overwrites
-  // al borrar el canal).
+  // Full cleanup: attachments on disk + messages + the channel (the DB's
+  // CASCADE deletes attachments/reactions/read_states/channel_members/overwrites
+  // when the channel is deleted).
   deleteChannelWithFiles(channel.id);
 
-  // Aviso en tiempo real: la UI de todos los miembros actualiza la lista y,
-  // si alguien estaba en un canal de voz que se borra, la barra de voz se
-  // desconecta (el store del cliente hace voiceManager.leave()).
+  // Real-time notice: every member's UI updates the list and, if someone
+  // was in a voice channel being deleted, the voice bar disconnects
+  // (the client store calls voiceManager.leave()).
   const payload = { channelId: channel.id, serverId: channel.server_id, type: channel.type };
   broadcastChannelEvent(req, channel.server_id, "channel:delete", payload);
   res.json({ ok: true, channelId: channel.id });
@@ -292,14 +292,14 @@ router.post("/dm", requireAuth, (req, res) => {
     .prepare("INSERT INTO channels (name, type, created_at, owner_id) VALUES (?, 'dm', ?, ?)")
     .run(`dm-${req.user.id}-${recipientId}`, t, req.user.id);
   const channelId = Number(info.lastInsertRowid);
-  // R2-4: joined_at permite ordenar por antigüedad (transferencia de grupos).
+  // R2-4: joined_at allows sorting by seniority (group transfer).
   const stmt = db.prepare("INSERT INTO channel_members (channel_id, user_id, joined_at) VALUES (?,?,?)");
   stmt.run(channelId, req.user.id, t);
   stmt.run(channelId, recipientId, t);
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(channelId);
   const payload = { channel: serializeChannelWithMembers(channel, req.user.id) };
-  // R2-3: el destinatario (con otro dispositivo) se entera AL INSTANTE de que
-  // existe un DM nuevo — antes solo lo veía al recargar (no recibía evento).
+  // R2-3: the recipient (on another device) learns INSTANTLY that a new
+  // DM exists — before they only saw it on reload (no event was received).
   emitToChannelMembers(getIo(req), channelId, "channel:added", payload);
   res.status(201).json(payload);
 });
@@ -315,15 +315,15 @@ router.post("/group-dm", requireAuth, (req, res) => {
   const recipientIds = Array.from(new Set(parsed.data.recipientIds)).filter((id) => id !== req.user.id);
   const name = parsed.data.name;
   if (recipientIds.length === 0) return res.status(400).json({ error: "Selecciona al menos un miembro" });
-  // valida que todos existen
+  // validate that all exist
   for (const id of recipientIds) {
     if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(id))
       return res.status(404).json({ error: `Usuario ${id} no encontrado` });
   }
-  // R2-3 (ronda 2): un group-dm exigía ser miembro… de nada: cualquier usuario
-  // autenticado podía meter a CUALQUIER desconocido en un grupo (recibirían
-  // sus mensajes/notificaciones sin consentimiento). Ahora todos los
-  // destinatarios deben ser amistad ACEPTADA del creador.
+  // R2-3 (round 2): a group-dm required being a member of… nothing: any
+  // authenticated user could put ANY stranger into a group (they would
+  // receive its messages/notifications without consent). Now all
+  // recipients must be an ACCEPTED friendship of the creator.
   for (const id of recipientIds) {
     if (!areFriends(req.user.id, id))
       return res.status(403).json({ error: `No tienes amistad aceptada con el usuario ${id}` });
@@ -338,7 +338,7 @@ router.post("/group-dm", requireAuth, (req, res) => {
   for (const uid of ids) stmt.run(channelId, uid, t);
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(channelId);
   const payload = { channel: serializeChannelWithMembers(channel, req.user.id) };
-  // R2-3: cada miembro (en sus otros dispositivos) recibe el grupo al instante.
+  // R2-3: each member (on their other devices) receives the group instantly.
   emitToChannelMembers(getIo(req), channelId, "channel:added", payload);
   res.status(201).json(payload);
 });
@@ -352,21 +352,21 @@ router.get("/", requireAuth, (req, res) => {
        WHERE m.user_id = ? AND c.server_id IS NULL`
     )
     .all(req.user.id);
-  // U-4 (ronda 4): cada DM incluye sus members → el rail muestra el nombre
-  // de la persona/grupo desde el primer render (sin esperar a abrirlo).
+  // U-4 (round 4): each DM includes its members → the rail shows the
+  // person/group name from the first render (without waiting to open it).
   res.json({ channels: rows.map((c) => serializeChannelWithMembers(c, req.user.id)) });
 });
 
-// ---------- R2-4 (ronda 2): salir de un DM / group-dm ----------
+// ---------- R2-4 (round 2): leaving a DM / group-dm ----------
 // DELETE /api/channels/:id/members/me
-// Antes un DM/grupo solo desaparecía si su owner borraba la cuenta; no había
-// forma de "salir" de una conversación. Reglas:
-//  - solo canales de servidor… NO (dm/group_dm); los de servidor se gestionan
-//    por pertenencia al servidor;
-//  - si quedas como ÚNICO miembro borrando → el canal se elimina (con sus
-//    archivos en disco);
-//  - si el owner sale y quedan miembros → la propiedad pasa al miembro MÁS
-//    ANTIGUO (antes owner_id se quedaba con alguien fuera del grupo).
+// Before, a DM/group only disappeared if its owner deleted the account;
+// there was no way to "leave" a conversation. Rules:
+//  - server channels… NO (dm/group_dm); those are managed
+//    by server membership;
+//  - if you end up as the ONLY member deleting → the channel is removed
+//    (with its files on disk);
+//  - if the owner leaves and members remain → ownership passes to the
+//    OLDEST member (before, owner_id stayed with someone outside the group).
 router.delete("/:id/members/me", requireAuth, (req, res) => {
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(req.params.id);
   if (!channel) return res.status(404).json({ error: "Canal no encontrado" });
@@ -383,7 +383,7 @@ router.delete("/:id/members/me", requireAuth, (req, res) => {
     .all(channel.id, req.user.id);
 
   if (remaining.length === 0) {
-    // Último miembro → el canal desaparece por completo.
+    // Last member → the channel disappears completely.
     if (io)
       emitToChannelMembers(io, channel.id, "channel:removed", {
         channelId: channel.id,
@@ -396,7 +396,7 @@ router.delete("/:id/members/me", requireAuth, (req, res) => {
 
   db.prepare("DELETE FROM channel_members WHERE channel_id = ? AND user_id = ?").run(channel.id, req.user.id);
 
-  // Transferencia de ownership si el owner sale (dm y group_dm).
+  // Ownership transfer if the owner leaves (dm and group_dm).
   let newOwnerId = null;
   if (channel.owner_id === req.user.id) {
     const heir = db
@@ -420,8 +420,8 @@ router.delete("/:id/members/me", requireAuth, (req, res) => {
   res.json({ ok: true, deleted: false, channelId: channel.id, newOwnerId });
 });
 
-// ---------- R2-4: quitar un miembro de un group-dm ----------
-// DELETE /api/channels/:id/members/:userId  (solo el owner del grupo)
+// ---------- R2-4: remove a member from a group-dm ----------
+// DELETE /api/channels/:id/members/:userId  (group owner only)
 router.delete("/:id/members/:userId", requireAuth, (req, res) => {
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(req.params.id);
   if (!channel) return res.status(404).json({ error: "Canal no encontrado" });
@@ -431,7 +431,7 @@ router.delete("/:id/members/:userId", requireAuth, (req, res) => {
     return res.status(403).json({ error: "Solo el owner del grupo puede quitar miembros" });
   const targetId = Number(req.params.userId);
   if (!Number.isInteger(targetId) || targetId <= 0) return res.status(400).json({ error: "userId inválido" });
-  // El owner NO puede quitarse a sí mismo con esto (eso es "salir").
+  // The owner CANNOT remove themselves with this (that is "leaving").
   if (targetId === req.user.id)
     return res.status(400).json({ error: "No puedes quitarte a ti mismo (usa salir del grupo)" });
   const inGroup = db
@@ -450,11 +450,11 @@ router.delete("/:id/members/:userId", requireAuth, (req, res) => {
   res.json({ ok: true, channelId: channel.id, removedUserId: targetId });
 });
 
-// ---------- R2-1 (ronda 2): overwrites de permisos POR CANAL ----------
+// ---------- R2-1 (round 2): per-channel permission overwrites ----------
 // PUT /api/channels/:id/permissions/:targetId  { targetType, allow[], deny[] }
 // DELETE /api/channels/:id/permissions/:targetId?targetType=role|member
-// allow/deny son ARRAYS DE NOMBRES de permiso (VIEW_CHANNEL, SEND_MESSAGES…).
-// allow+deny vacíos ⇒ borra el overwrite (vuelve a los permisos de rol).
+// allow/deny are ARRAYS OF PERMISSION NAMES (VIEW_CHANNEL, SEND_MESSAGES…).
+// Empty allow+deny ⇒ deletes the overwrite (falls back to role permissions).
 const OverwriteSchema = z.object({
   targetType: z.enum(["role", "member"]),
   allow: z.array(z.string()).max(30).optional(),
@@ -462,7 +462,7 @@ const OverwriteSchema = z.object({
 });
 
 function overwriteContext(req, res) {
-  // Devuelve { channel, serverId } o null si ya respondió el error.
+  // Returns { channel, serverId } or null if the error was already sent.
   const channel = db.prepare("SELECT * FROM channels WHERE id = ?").get(req.params.id);
   if (!channel) {
     res.status(404).json({ error: "Canal no encontrado" });
@@ -513,8 +513,8 @@ router.put("/:id/permissions/:targetId", requireAuth, (req, res) => {
     channelId: channel.id,
     serverId: channel.server_id,
   });
-  // R2-1: expulsar de las salas de sockets a quienes hayan PERDIDO acceso
-  // (si no, seguirían recepcionando message:new en tiempo real).
+  // R2-1: evict from the socket rooms those who LOST access
+  // (otherwise they would keep receiving message:new in real time).
   enforceChannelAccess(getIo(req));
   res.json({ ok: true, channelId: channel.id, targetType, targetId });
 });

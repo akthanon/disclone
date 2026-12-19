@@ -1,14 +1,15 @@
-// WebRTC voice/video manager using a full mesh (peer-to-peer) con signalling
-// por el servidor. Soporta audio, cámara y compartir pantalla.
+// WebRTC voice/video manager using a full mesh (peer-to-peer) with signalling
+// through the server. Supports audio, camera and screen sharing.
 //
-// Diseño robusto:
-//  - "Perfect negotiation" (polite/impolite por id) → dos peers que renegocian
-//    a la vez ya no se pisan (antes:Offers perdidos → vídeo muerto).
-//  - Candidatos ICE bufferizados hasta tener remoteDescription.
-//  - Cambio cámara↔pantalla vía replaceTrack (SIN renegociación); addTrack
-//    solo la primera vez (dispara onnegotiationneeded automáticamente).
-//  - userNames: nombres reales de los peers (los manda el servidor en los
-//    eventos de voz) → la UI nunca muestra "Usuario 43".
+// Robust design:
+//  - "Perfect negotiation" (polite/impolite by id) → two peers renegotiating
+//    at the same time no longer overwrite each other (before: lost Offers →
+//    dead video).
+//  - ICE candidates buffered until remoteDescription is available.
+//  - Camera↔screen switching via replaceTrack (NO renegotiation); addTrack
+//    only the first time (triggers onnegotiationneeded automatically).
+//  - userNames: real names of the peers (sent by the server in the voice
+//    events) → the UI never shows "Usuario 43".
 import { getSocket } from "./socket.js";
 import { getMyId } from "./api.js";
 import { playSound } from "./sounds.js";
@@ -16,12 +17,12 @@ import { playSound } from "./sounds.js";
 class VoiceManager {
   constructor() {
     this.channelId = null;
-    this.localStream = null; // audio (siempre que se pueda)
+    this.localStream = null; // audio (whenever possible)
     this.cameraStream = null;
     this.screenStream = null;
     this.cameraTrack = null;
     this.screenTrack = null;
-    this.screenAudioTrack = null; // audio del sistema capturado con la pantalla
+    this.screenAudioTrack = null; // system audio captured along with the screen
     this.micOn = true;
     this.camOn = false;
     this.screenOn = false;
@@ -34,8 +35,8 @@ class VoiceManager {
     this._boundHandlers = false;
     this._makingOffer = new Map(); // String(userId) -> bool
     this._pendingCandidates = new Map(); // String(userId) -> [candidate]
-    this._videoSenders = new Map(); // String(userId) -> RTCRtpSender (slot de vídeo)
-    this._screenAudioSenders = new Map(); // String(userId) -> RTCRtpSender (audio de pantalla)
+    this._videoSenders = new Map(); // String(userId) -> RTCRtpSender (video slot)
+    this._screenAudioSenders = new Map(); // String(userId) -> RTCRtpSender (screen audio)
     this.myId = null;
     this.audioCtx = null;
     this.analyser = null;
@@ -105,31 +106,31 @@ class VoiceManager {
     this.bindWindowEvents();
     this.channelId = channelId;
     this.myId = getMyId();
-    // U-2 (2026-12-18): feedback sonoro PROPIO al unirse a la llamada — el
-    // acorde "join" sonaba solo para los peers remotos (store.js); ahora quien
-    // entra también oye que ha entrado en la llamada (se pide explícitamente
-    // en QA usuario 2026-12-18). Respeta el ajuste de sonidos de Settings.
+    // U-2 (2026-12-18): sound feedback for YOURSELF when joining the call —
+    // the "join" chord only played for remote peers (store.js); now whoever
+    // enters also hears that they've joined the call (explicitly requested
+    // in QA user 2026-12-18). Respects the sounds setting in Settings.
     playSound("join");
     try {
       await this.ensureAudio();
     } catch (e) {
-      // Sin micrófono igual entramos (audio-less); el usuario puede reintentar.
+      // We join even without a microphone (audio-less); the user can retry.
       console.warn("voice: sin acceso al micrófono", e);
     }
     const s = getSocket();
     if (s) s.emit("voice:join", { channelId });
-    // Avisa ya de tu estado (mic/cam/pantalla) para que los demás sepa
-    // inmediato si estás compartiendo pantalla al entrarte.
+    // Announce your state (mic/cam/screen) right away so the others know
+    // immediately whether you're sharing your screen as you join.
     this.broadcastMedia();
     this.emit();
   }
 
-  // U-2c (2026-12-18): { sound: true } reproduce el acorde «leave» SOLO en la
-  // desconexión propia del usuario (botón ✕ o volver a clicar el canal). El
-  // sonido de «llamada terminada» antes solo existía para los demás (el
-  // peer-left remoto lo disparaba en store.js): si estabas solo en el canal,
-  // colgar era silencio total. El cambio de canal NO lo usa (ahí suena el
-  // «join» del canal nuevo — verificado en verify-voice F3/F5).
+  // U-2c (2026-12-18): { sound: true } plays the «leave» chord ONLY on the
+  // user's own disconnect (✕ button or clicking the channel again). The
+  // "call ended" sound used to exist only for the others (the remote
+  // peer-left triggered it in store.js): if you were alone in the channel,
+  // hanging up was total silence. Channel switching does NOT use it (there
+  // the new channel's «join» plays — verified in verify-voice F3/F5).
   leave({ sound = false } = {}) {
     const wasInCall = !!this.channelId;
     if (sound && wasInCall) playSound("leave");
@@ -149,7 +150,7 @@ class VoiceManager {
       this.localStream = null;
     }
     if (this.cameraStream) { this.cameraStream.getTracks().forEach((t) => t.stop()); this.cameraStream = null; this.cameraTrack = null; }
-    // screenStream incluye el track de audio de pantalla: getTracks() los cubre
+    // screenStream includes the screen audio track: getTracks() covers them
     if (this.screenStream) { this.screenStream.getTracks().forEach((t) => t.stop()); this.screenStream = null; }
     this.screenTrack = null;
     this.screenAudioTrack = null;
@@ -164,9 +165,9 @@ class VoiceManager {
     const uid = String(userId);
     if (this.peers.has(uid)) return this.peers.get(uid);
 
-    // Determinista y simétrico: el id menor es "polite" (cede en colisiones
-    // de ofertas), el mayor "impolite" (ignora ofertas entrantes si está
-    // renegociando). Evita el glare que rompía llamadas/cámara/pantalla.
+    // Deterministic and symmetric: the lower id is "polite" (yields in offer
+    // collisions), the higher one is "impolite" (ignores incoming offers if
+    // it is renegotiating). Avoids the glare that broke calls/camera/screen.
     const polite = this.myId != null && Number(uid) < Number(this.myId);
 
     const pc = new RTCPeerConnection({
@@ -175,16 +176,16 @@ class VoiceManager {
     this.peers.set(uid, pc);
     this._makingOffer.set(uid, false);
 
-    // add current local tracks (audio). Dispara onnegotiationneeded → oferta.
+    // add current local tracks (audio). Triggers onnegotiationneeded → offer.
     let addedTracks = 0;
     if (this.localStream) {
       this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
       addedTracks += this.localStream.getTracks().length;
     }
-    // Peer que se UNE TARDE: si ya hay vídeo activo (pantalla compartida o
-    // cámara), debe recibirlo también. Antes getPeer solo añadía audio y el
-    // que entraba después nunca veía la pantalla (renegociación que no
-    // llegaba nunca). El orden respeta lo que ve el emisor: pantalla > cámara.
+    // Peer that JOINS LATE: if video is already active (screen sharing or
+    // camera), it must receive it too. Before, getPeer only added audio and
+    // whoever entered later never saw the screen (a renegotiation that never
+    // arrived). The order respects what the sender sees: screen > camera.
     const activeVideo =
       this.screenOn && this.screenTrack?.readyState === "live"
         ? { track: this.screenTrack, stream: this.screenStream }
@@ -197,23 +198,23 @@ class VoiceManager {
       const s2 = pc.getSenders().find((s) => s.track === activeVideo.track);
       if (s2) this._videoSenders.set(uid, s2);
     }
-    // Audio de la pantalla compartida: los peers que se unen tarde también
-    // deben oír el audio del sistema (es un SEGUNDO track de audio, el primero
-    // es el micrófono → addTrack dispara renegociación automática).
+    // Shared screen audio: peers that join late must also hear the system
+    // audio (it is a SECOND audio track, the first one is the microphone →
+    // addTrack triggers automatic renegotiation).
     if (this.screenOn && this.screenAudioTrack?.readyState === "live") {
       pc.addTrack(this.screenAudioTrack, this.screenStream);
       addedTracks += 1;
       const s3 = pc.getSenders().find((s) => s.track === this.screenAudioTrack);
       if (s3) this._screenAudioSenders.set(uid, s3);
     }
-    // Se usa al responder una oferta entrante (ver onSignal)
+    // Used when answering an incoming offer (see onSignal)
     pc.__addedTracks = addedTracks;
 
     pc.onnegotiationneeded = async () => {
-      // Caso "creamos el pc solo para responder una oferta entrante": los
-      // tracks locales ya irán incluidos en la respuesta → no ofertar.
+      // Case "we created the pc only to answer an incoming offer": the local
+      // tracks will already be included in the answer → don't offer.
       if (pc.__answeredFromOffer) { pc.__answeredFromOffer = false; return; }
-      // Si hay una negociación en curso, no pisarla (perfect negotiation).
+      // If a negotiation is in progress, don't override it (perfect negotiation).
       if (pc.signalingState !== "stable") return;
       try {
         this._makingOffer.set(uid, true);
@@ -237,9 +238,9 @@ class VoiceManager {
         this.remoteStreams.set(uid, stream);
       }
       if (!stream.getTracks().some((t) => t.id === e.track.id)) stream.addTrack(e.track);
-      // Un track remoto empieza con muted=true y solo pasa a live cuando
-      // llegan los fotogramas. Sin estos listeners, el tile se quedaba en
-      // 👤 para siempre (React nunca se re-renderizaba al empezar el vídeo).
+      // A remote track starts with muted=true and only goes live when frames
+      // arrive. Without these listeners, the tile stayed on 👤 forever (React
+      // never re-rendered when the video started).
       const onTrackState = () => this.emit();
       e.track.addEventListener("mute", onTrackState);
       e.track.addEventListener("unmute", onTrackState);
@@ -251,22 +252,22 @@ class VoiceManager {
       this.emit();
     };
 
-    // el lado polite necesita saberlo al responder ofertas (ver onSignal)
+    // the polite side needs to know it when answering offers (see onSignal)
     pc.__polite = polite;
     return pc;
   }
 
-  // El que se une inicia las conexiones con quienes ya estaban.
+  // The one who joins initiates the connections with those already there.
   async onPeers({ channelId, peers }) {
     if (channelId !== this.channelId) return;
     for (const p of peers || []) {
       const uid = typeof p === "object" ? p.id : p;
       if (typeof p === "object" && p.username) this.userNames.set(String(p.id), p.username);
       const pc = this.getPeer(uid);
-      // Solo forzamos oferta inicial si NO hay tracks que vayan a disparar
-      // onnegotiationneeded (p. ej. entrada sin micrófono). Si hay tracks,
-      // la oferta la envía onnegotiationneeded — hacerla aquí sería un
-      // duplicado (doble oferta → glare → vídeo/pantalla muertos).
+      // We only force an initial offer if there are NO tracks that will
+      // trigger onnegotiationneeded (e.g. joining without a microphone). If
+      // there are tracks, onnegotiationneeded sends the offer — doing it here
+      // would be a duplicate (double offer → glare → dead video/screen).
       if (pc.getSenders().length === 0 && pc.signalingState === "stable") {
         try {
           this._makingOffer.set(String(uid), true);
@@ -302,7 +303,7 @@ class VoiceManager {
     this.emit();
   }
 
-  // Estado inicial del canal (al entrar): nombres + media de cada uno.
+  // Initial state of the channel (on join): names + media of each one.
   async onVoiceState({ channelId, states }) {
     if (channelId !== this.channelId) return;
     for (const st of states || []) {
@@ -320,34 +321,34 @@ class VoiceManager {
       let pc = this.peers.get(uid);
       if (!pc) {
         if (data.sdp.type !== "offer") return;
-        pc = this.getPeer(from); // oferta de alguien con quien aún no hay pc
-        // getPeer acaba de añadir tracks locales → onnegotiationneeded se
-        // disparará; esos tracks ya irán en nuestra respuesta, así que se
-        // suprime esa oferta redundante. OJO: solo si hubo tracks que la
-        // disparen; si no, el flag se quedaría vivo y se comería la
-        // renegociación real siguiente (p. ej. al compartir pantalla).
+        pc = this.getPeer(from); // offer from someone we don't have a pc for yet
+        // getPeer just added local tracks → onnegotiationneeded will fire;
+        // those tracks will already go in our answer, so this redundant offer
+        // is suppressed. NOTE: only if there were tracks that trigger it;
+        // otherwise the flag would stay alive and swallow the next real
+        // renegotiation (e.g. when sharing the screen).
         if (pc.__addedTracks > 0) pc.__answeredFromOffer = true;
       }
       if (data.sdp.type === "offer") {
         const collision = this._makingOffer.get(uid) || pc.signalingState !== "stable";
         const polite = !!pc.__polite;
-        // Impolite en colisión: descarta la oferta entrante (la suya gana).
+        // Impolite in a collision: discards the incoming offer (theirs wins).
         if (collision && !polite) return;
         this._makingOffer.set(uid, false);
         await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         this.signal(uid, { sdp: pc.localDescription });
-        // ⚠️ Limpieza DETERMINISTA de la flag: se suponía que el evento
-        // onnegotiationneeded redundante la limpiaría, pero Chrome puede
-        // NO dispararlo (lo coalesce/suprime) → la flag se quedaba pegada a
-        // true y se comía la renegociación real siguiente (cámara o pantalla
-        // compartida): el offer nunca salía y el peer nunca recibía vídeo.
+        // ⚠️ DETERMINISTIC cleanup of the flag: the redundant
+        // onnegotiationneeded event was supposed to clear it, but Chrome may
+        // NOT fire it (it coalesces/suppresses it) → the flag stuck at true
+        // and swallowed the next real renegotiation (camera or screen
+        // sharing): the offer never went out and the peer never received video.
         pc.__answeredFromOffer = false;
         await this._flushCandidates(uid, pc);
       } else if (data.sdp.type === "answer") {
-        // Solo aplicable si tenemos una oferta local pendiente; si no, es
-        // un residuo de una colisión resuelta → ignorar.
+        // Only applicable if we have a pending local offer; otherwise it's
+        // a leftover from a resolved collision → ignore.
         if (pc.signalingState === "have-local-offer") {
           this._makingOffer.set(uid, false);
           await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
@@ -360,7 +361,7 @@ class VoiceManager {
       if (pc.remoteDescription) {
         try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
       } else {
-        // Buffer hasta tener descripción remota (trickle ICE seguro)
+        // Buffer until remote description is available (safe trickle ICE)
         if (!this._pendingCandidates.has(uid)) this._pendingCandidates.set(uid, []);
         this._pendingCandidates.get(uid).push(data.candidate);
       }
@@ -392,14 +393,14 @@ class VoiceManager {
 
   async toggleCam() {
     if (!this.camOn) {
-      // Reutiliza el stream si ya existe (antes se re-adquiría y duplicaba
-      // el track de vídeo → peers con pantalla en negro).
+      // Reuses the stream if it already exists (before it was re-acquired and
+      // duplicated the video track → peers with a black screen).
       if (!this.cameraStream) {
         this.cameraStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         this.cameraTrack = this.cameraStream.getVideoTracks()[0];
       }
       this.cameraTrack.enabled = true;
-      // El slot de vídeo es único: la cámara toma el relevo de la pantalla.
+      // The video slot is single: the camera takes over from the screen.
       if (this.screenOn) await this.stopScreen(true);
       this._setVideoForPeers(this.cameraTrack, this.cameraStream);
       this.camOn = true;
@@ -413,10 +414,10 @@ class VoiceManager {
 
   async toggleScreen() {
     if (!this.screenOn) {
-      // 1º intentamos CAPTURAR AUDIO TAMBIÉN (audio del sistema/pestaña).
-      // Fallbacks: si el navegador no da pista de audio o rechaza audio:true
-      // (p. ej. al compartir solo una ventana sin audio), reintentamos vídeo
-      // puro — compartir pantalla nunca debe fallar por el audio.
+      // 1st we try to ALSO CAPTURE AUDIO (system/tab audio).
+      // Fallbacks: if the browser gives no audio track or rejects audio:true
+      // (e.g. when sharing just a window without audio), we retry with video
+      // only — screen sharing must never fail because of the audio.
       let stream;
       try {
         stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
@@ -430,7 +431,7 @@ class VoiceManager {
       this.screenStream = stream;
       this.screenTrack = stream.getVideoTracks()[0];
       this.screenAudioTrack = stream.getAudioTracks()[0] || null;
-      // El usuario pulsa "Dejar de compartir" desde el navegador
+      // The user presses "Dejar de compartir" (Stop sharing) from the browser
       this.screenTrack.onended = () => this.stopScreen();
       this._setVideoForPeers(this.screenTrack, stream);
       if (this.screenAudioTrack) this._setScreenAudioForPeers(this.screenAudioTrack, stream);
@@ -442,9 +443,9 @@ class VoiceManager {
     this.emit();
   }
 
-  // Envía el audio de la pantalla a todos los peers. Es un segundo track de
-  // audio (el micrófono ya tiene su sender) → addTrack dispara
-  // onnegotiationneeded y la renegociación llega sola.
+  // Sends the screen audio to all peers. It is a second audio track (the
+  // microphone already has its sender) → addTrack triggers
+  // onnegotiationneeded and the renegotiation arrives on its own.
   _setScreenAudioForPeers(track, stream) {
     for (const [uid, pc] of this.peers) {
       const existing = pc.getSenders().find((s) => s.track === track);
@@ -455,9 +456,9 @@ class VoiceManager {
     }
   }
 
-  // Coloca track de vídeo en todos los peers:
-  //  - si ya hay sender de vídeo → replaceTrack (SIN renegociación)
-  //  - si no → addTrack (onnegotiationneeded enviará la oferta sola)
+  // Puts the video track on all peers:
+  //  - if there's already a video sender → replaceTrack (NO renegotiation)
+  //  - if not → addTrack (onnegotiationneeded will send the offer on its own)
   _setVideoForPeers(track, stream) {
     for (const [uid, pc] of this.peers) {
       let sender = this._videoSenders.get(uid);
@@ -476,8 +477,8 @@ class VoiceManager {
   }
 
   async stopScreen(silent = false) {
-    // 1) Silenciamos el audio de pantalla en todos los peers (replaceTrack
-    //    null mantiene el m-line SIN renegociación) y paramos sus tracks.
+    // 1) We mute the screen audio on all peers (replaceTrack null keeps the
+    //    m-line WITHOUT renegotiation) and stop their tracks.
     if (this.screenAudioTrack) {
       for (const [uid] of this._screenAudioSenders) {
         const sender = this._screenAudioSenders.get(uid);
@@ -492,8 +493,8 @@ class VoiceManager {
       this.screenTrack = null;
     }
     this.screenStream = null;
-    // Restaura la cámara si sigue activa; si no, vacía el slot de vídeo
-    // (el remote ve placeholder en vez de congelarse en el último frame).
+    // Restores the camera if it's still on; otherwise empties the video slot
+    // (the remote sees a placeholder instead of freezing on the last frame).
     for (const [uid, pc] of this.peers) {
       const sender = this._videoSenders.get(uid) || pc.getSenders().find((s) => s.track && s.track.kind === "video");
       if (!sender) continue;
@@ -548,6 +549,6 @@ class VoiceManager {
 }
 
 export const voiceManager = new VoiceManager();
-// Expuesto para depuración (consola del navegador): __voice.peers, etc.
+// Exposed for debugging (browser console): __voice.peers, etc.
 if (typeof window !== "undefined") window.__voice = voiceManager;
 export default voiceManager;

@@ -33,10 +33,10 @@ export default function ModalHost() {
 function Shell({ onClose, children, className = "modal" }) {
   const boxRef = useRef(null);
 
-  // A4 (QA 2026-12-18): los modales tenían role="dialog" + aria-modal pero el
-  // <h2> no estaba referenciado → el lector de pantalla no anunciaba el título
-  // del diálogo. Se asigna un id al primer encabezado y se enlaza vía
-  // aria-labelledby (genérico: sirve para TODOS los modales).
+  // A4 (QA 2026-12-18): modals had role="dialog" + aria-modal but the
+  // <h2> was not referenced → the screen reader did not announce the dialog
+  // title. An id is assigned to the first heading and linked via
+  // aria-labelledby (generic: works for ALL modals).
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -46,10 +46,10 @@ function Shell({ onClose, children, className = "modal" }) {
     box.setAttribute("aria-labelledby", h.id);
   }, []);
 
-  // R3-7 (ronda 3): los modales no gestionaban el foco — Tab escapaba al
-  // contenido de fondo y Escape no cerraba nada. Ahora: el foco queda
-  // TRAPPEADO dentro del modal (Tab/Shift+Tab ciclan internamente), Escape
-  // cierra, y al cerrar el foco vuelve al elemento que lo tenía antes.
+  // R3-7 (round 3): modals did not manage focus — Tab escaped to the
+  // background content and Escape closed nothing. Now: focus is
+  // TRAPPED inside the modal (Tab/Shift+Tab cycle internally), Escape
+  // closes, and when closing, focus returns to the element that had it before.
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -108,7 +108,7 @@ function Shell({ onClose, children, className = "modal" }) {
   );
 }
 
-/* ---------------- Crear servidor ---------------- */
+/* ---------------- Create server ---------------- */
 function CreateServerModal({ onClose }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -141,9 +141,9 @@ function CreateServerModal({ onClose }) {
   );
 }
 
-/* ---------------- Unirse por invite ---------------- */
+/* ---------------- Join via invite ---------------- */
 function JoinServerModal({ onClose }) {
-  // Si venimos de un enlace /join/CODE, el código queda prellenado
+  // If we come from a /join/CODE link, the code is pre-filled
   const [code, setCode] = useState(() => {
     try { return sessionStorage.getItem("disclone:pendingJoin") || ""; } catch { return ""; }
   });
@@ -181,7 +181,7 @@ function JoinServerModal({ onClose }) {
   );
 }
 
-/* ---------------- Menú de servidor ---------------- */
+/* ---------------- Server menu ---------------- */
 function ServerMenuModal({ onClose, server }) {
   const { createChannel, setToast, deleteServer, user } = useStore();
   const t = useT();
@@ -189,14 +189,14 @@ function ServerMenuModal({ onClose, server }) {
   const [invite, setInvite] = useState(null);
   const [chName, setChName] = useState("");
   const [chType, setChType] = useState("text");
-  // U-9 (ronda 4): "eliminar servidor" en los ajustes del servidor, con la
-  // misma confirmación en 2 pasos que borrar canal (🗑️ → "Sí, eliminar").
+  // U-9 (round 4): "delete server" in the server settings, with the same
+  // 2-step confirmation as deleting a channel (🗑️ → "Sí, eliminar").
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // El backend exige MANAGE_SERVER (bit 10 del bitmask PERM); el owner siempre
-  // lo tiene (ADMINISTRATOR). Mostramos la opción al owner o a quien tenga
-  // ese permiso explícito.
+  // The backend requires MANAGE_SERVER (bit 10 of the PERM bitmask); the owner
+  // always has it (ADMINISTRATOR). We show the option to the owner or to anyone
+  // with that explicit permission.
   let canDeleteServer = false;
   try {
     if (user && server.ownerId != null && Number(server.ownerId) === Number(user.id)) canDeleteServer = true;
@@ -225,7 +225,7 @@ function ServerMenuModal({ onClose, server }) {
     }
   }
 
-  // U-9: borra el servidor (cascade en el backend) y navega a un MD restante.
+  // U-9: deletes the server (cascade in the backend) and navigates to a remaining DM.
   async function removeServer() {
     if (busy) return;
     setBusy(true);
@@ -326,7 +326,7 @@ function ServerMenuModal({ onClose, server }) {
   );
 }
 
-/* ---------------- Nuevo MD de grupo ---------------- */
+/* ---------------- New group DM ---------------- */
 function NewGroupDmModal({ onClose }) {
   const { openGroupDm, user } = useStore();
   const t = useT();
@@ -336,7 +336,7 @@ function NewGroupDmModal({ onClose }) {
   const [searchResults, setSearchResults] = useState([]);
   const searchTimer = useRef(null);
 
-  // candidatos conocidos: miembros de mis servidores + pares de mis MDs
+  // known candidates: members of my servers + pairs from my DMs
   const candidates = {};
   const state = useStore.getState();
   for (const list of Object.values(state.members || {})) {
@@ -349,7 +349,7 @@ function NewGroupDmModal({ onClose }) {
       if (m.id !== user.id) candidates[m.id] = m;
     }
   }
-  // fusiona los resultados de búsqueda (cualquier usuario de la app)
+  // merges the search results (any user in the app)
   for (const u of searchResults) {
     if (!candidates[u.id]) candidates[u.id] = u;
   }
@@ -411,7 +411,7 @@ function NewGroupDmModal({ onClose }) {
   );
 }
 
-/* ---------------- Perfil ---------------- */
+/* ---------------- Profile ---------------- */
 function ProfileModal({ onClose, user }) {
   const me = useStore((s) => s.user);
   const { openDm, setToast } = useStore();
@@ -464,7 +464,7 @@ function ProfileModal({ onClose, user }) {
   );
 }
 
-/* ---------------- Configuración ---------------- */
+/* ---------------- Settings ---------------- */
 const STATUS_OPTS = [
   ["online", "En línea"],
   ["idle", "Ausente"],
@@ -472,9 +472,9 @@ const STATUS_OPTS = [
   ["invisible", "Invisible"],
 ];
 
-// R3-8 (ronda 3): secciones de Notificaciones (U-1: efectos de sonido) y
-// Seguridad (clave E2E del dispositivo). El botón "Cerrar" ya NO lleva la
-// clase `active` (se pintaba como pestaña seleccionada con opacity 0.5).
+// R3-8 (round 3): Notifications (U-1: sound effects) and
+// Security (device E2E key) sections. The "Cerrar" button no longer carries the
+// `active` class (it was painted as a selected tab with opacity 0.5).
 function NotificationsSection() {
   const [enabled, setEnabled] = useState(() => soundsEnabled());
   const t = useT();
@@ -506,9 +506,9 @@ function NotificationsSection() {
   );
 }
 
-// U-10 (ronda 4): selector de idioma. El valor por defecto se detecta del
-// navegador (navigator.language) en lib/i18n.js; aquí el usuario puede
-// cambiarlo y la UI entera se re-renderiza al instante (store.lang + useT).
+// U-10 (round 4): language selector. The default value is detected from the
+// browser (navigator.language) in lib/i18n.js; here the user can
+// change it and the whole UI re-renders instantly (store.lang + useT).
 function LanguageSection() {
   const lang = useStore((s) => s.lang);
   const setLang = useStore((s) => s.setLang);
@@ -678,7 +678,7 @@ function SettingsModal({ onClose }) {
   );
 }
 
-/* ---------------- Crear canal (barra lateral) ---------------- */
+/* ---------------- Create channel (sidebar) ---------------- */
 function NewChannelModal({ onClose, serverId, initialType = "text" }) {
   const { createChannel, setToast } = useStore();
   const t = useT();
@@ -729,7 +729,7 @@ function NewChannelModal({ onClose, serverId, initialType = "text" }) {
   );
 }
 
-/* ---------------- Editar / borrar canal o grupo ---------------- */
+/* ---------------- Edit / delete channel or group ---------------- */
 function ChannelEditModal({ onClose, channel }) {
   const { renameChannel, deleteChannel, setToast } = useStore();
   const t = useT();
@@ -802,7 +802,7 @@ function ChannelEditModal({ onClose, channel }) {
   );
 }
 
-/* ---------------- Eliminar cuenta ---------------- */
+/* ---------------- Delete account ---------------- */
 function DeleteAccountModal({ onClose }) {
   const { deleteAccount } = useStore();
   const t = useT();
@@ -819,7 +819,7 @@ function DeleteAccountModal({ onClose }) {
     setBusy(true);
     try {
       await deleteAccount(password);
-      // El store queda limpio: la app muestra la pantalla de login
+      // The store is left clean: the app shows the login screen
     } catch (e) {
       setErr(e.message || t("No se pudo eliminar la cuenta"));
       setBusy(false);
@@ -841,9 +841,9 @@ function DeleteAccountModal({ onClose }) {
       {err && <div style={{ color: "var(--red)", fontSize: 13, marginTop: 8 }}>{err}</div>}
       <div className="actions">
         <button className="btn cancel" onClick={onClose} disabled={busy}>{t("Volver")}</button>
-        {/* P2-11 (QA 2026-12-18): el botón era SIEMPRE clicable (la API
-            validaba, pero el clic inútil llegaba al servidor). Ahora se
-            habilita solo con contraseña + «ELIMINAR» escrito. */}
+        {/* P2-11 (QA 2026-12-18): the button was ALWAYS clickable (the API
+            validated, but the useless click still reached the server). Now it
+            is enabled only with password + «ELIMINAR» typed. */}
         <button
           className="btn danger"
           disabled={busy || !password || confirmText.trim().toUpperCase() !== "ELIMINAR"}
@@ -856,11 +856,11 @@ function DeleteAccountModal({ onClose }) {
   );
 }
 
-/* ---------------- Mensajes fijados (B1 QA 2026-12-18) ---------------- */
-// El endpoint GET /channels/:id/pins existía desde el principio pero la UI
-// nunca lo usaba: ahora hay panel 📌 en la cabecera del chat con listado,
-// salto al mensaje y unpin. La caché `pins` del store se sincroniza en vivo
-// vía message:update (pin/unpin desde cualquier cliente).
+/* ---------------- Pinned messages (B1 QA 2026-12-18) ---------------- */
+// The endpoint GET /channels/:id/pins existed from the beginning but the UI
+// never used it: now there is a 📌 panel in the chat header with the list,
+// jump to message and unpin. The `pins` cache in the store syncs live
+// via message:update (pin/unpin from any client).
 function PinnedMessagesModal({ onClose }) {
   const currentChannelId = useStore((s) => s.currentChannelId);
   const pins = useStore((s) => (currentChannelId ? s.pins[currentChannelId] : null));
@@ -868,7 +868,7 @@ function PinnedMessagesModal({ onClose }) {
   const t = useT();
   const [busyId, setBusyId] = useState(null);
 
-  // Refresca al abrir (la caché puede estar vacía si se fijó en otra pestaña).
+  // Refresh on open (the cache may be empty if it was pinned in another tab).
   useEffect(() => {
     if (currentChannelId != null) loadPins(currentChannelId);
   }, [currentChannelId, loadPins]);
@@ -878,7 +878,7 @@ function PinnedMessagesModal({ onClose }) {
   async function unpin(id) {
     setBusyId(id);
     try {
-      await pinMessage(id); // toggle → des-fija
+      await pinMessage(id); // toggle → unpin
     } finally {
       setBusyId(null);
     }

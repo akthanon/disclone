@@ -121,8 +121,8 @@ a { color: var(--text-link); }
 .channel-sidebar {
   width: var(--sidebar-w, 240px); background: var(--bg-darker); display: flex; flex-direction: column; flex-shrink: 0;
 }
-/* Splitter arrastrable entre paneles (UX 2026-12): ancho ajustable y
-   persistido; el chat absorbe el espacio restante (min-width:0). */
+/* Draggable splitter between panels (UX 2026-12): adjustable and
+   persisted width; the chat absorbs the remaining space (min-width:0). */
 .splitter {
   width: 5px; flex-shrink: 0; cursor: col-resize; background: transparent;
   transition: background .12s; position: relative; z-index: 5;
@@ -149,7 +149,7 @@ a { color: var(--text-link); }
 .channel-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-item .badge { background: var(--red); color: #fff; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 8px; }
 
-/* Controles de gestión de canales (crear/editar/borrar) */
+/* Channel management controls (create/edit/delete) */
 .group-add {
   background: transparent; border: none; color: var(--channel-default);
   cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; border-radius: 4px;
@@ -223,8 +223,8 @@ a { color: var(--text-link); }
 .message .reply-ref {
   color:var(--text-muted); font-size:13px;
   padding:2px 0 6px 0; cursor:pointer;
-  /* R3-4: el preview "↩ autor: fragmento" puede ser largo → ellipsis en
-     una sola línea (antes era flex y el texto desbordaba). */
+  /* R3-4: the "↩ author: snippet" preview can be long → ellipsis on
+     a single line (before it was flex and the text overflowed). */
   overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 .message .attachments { margin-top:6px; display:flex; flex-wrap:wrap; gap:8px; }
@@ -309,9 +309,9 @@ a { color: var(--text-link); }
 .video-tile .label .mic-off { color:var(--red); }
 .video-tile.speaking { outline:2px solid var(--green); }
 .video-tile.screen video { object-fit:contain; }
-/* Botón ⛶ de pantalla completa por tile (aparece al hover; el tile también
-   responde a doble clic). En pantalla completa el vídeo se adapta SIN recorte
-   (contain) para que se vea la pantalla/compartición entera. */
+/* ⛶ Fullscreen button per tile (appears on hover; the tile also
+   responds to double click). In fullscreen the video fits WITHOUT cropping
+   (contain) so the whole shared screen/share is visible. */
 .video-tile .fs-btn {
   position:absolute; top:8px; right:8px; z-index:2; background:rgba(0,0,0,.6); color:#fff;
   border:none; border-radius:4px; padding:4px 8px; font-size:14px; line-height:1; cursor:pointer;
@@ -347,9 +347,9 @@ a { color: var(--text-link); }
 .modal .btn.confirm:hover { background:var(--brand-hover); }
 .modal .btn.danger { background:var(--red); color:#fff; }
 
-/* Ronda 4 (U-5): pestañas del modal de Amigos con aspecto real — separación,
-   activo destacado con subrayado, hover. Antes eran botones planos pegados
-   ("Amigos · 3SolicitudesBuscar") que no parecían pestañas. */
+/* Round 4 (U-5): tabs of the Friends modal with a real look — separation,
+   active one highlighted with underline, hover. Before they were flat
+   glued-together buttons ("Amigos · 3SolicitudesBuscar") that did not look like tabs. */
 .friends-tabs { display:flex; gap:4px; padding:8px 20px 0; border-bottom:1px solid var(--divider); }
 .friends-tabs button {
   position:relative; padding:8px 16px 10px; border:0; background:transparent; cursor:pointer;
@@ -408,26 +408,26 @@ a { color: var(--text-link); }
 .call-footer button.danger { background:var(--red); color:#fff; }
 .call-footer button.active { background:var(--brand); color:#fff; }
 
-/* ============ R3-9 (ronda 3): badge de notificaciones del rail ============ */
+/* ============ R3-9 (round 3): rail notification badge ============ */
 .rail-badge {
   position:absolute; top:-4px; right:-4px; min-width:18px; height:18px; padding:0 4px;
   background:var(--red); color:#fff; border-radius:9px; font-size:11px; font-weight:700;
   display:flex; align-items:center; justify-content:center; border:2px solid var(--bg-darkest);
 }
 
-/* ============ R3-6 (ronda 3): tarjeta de archivo (adjunto no renderizable) ============ */
+/* ============ R3-6 (round 3): file card (non-renderizable attachment) ============ */
 .message .attachments .file .file-name { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .message .attachments .file .file-size { color:var(--text-muted); font-size:12px; }
 .message .attachments .file .file-dl { color:var(--text-muted); font-size:12px; }
 .message .attachments .file:hover .file-dl { color:var(--text-normal); }
 
-/* ============ R3-8 (ronda 3): secciones de ajustes + botón Cerrar ============ */
+/* ============ R3-8 (round 3): settings sections + Close button ============ */
 .settings .tabs button.tab-close {
   margin-top:12px; border-top:1px solid var(--divider); border-radius:4px;
   color:var(--text-muted); text-align:center;
 }
-/* ⚠️ El botón "Cerrar" ya NO lleva la clase `active` (se pintaba como
-   pestaña seleccionada con opacity .5 — artefacto visual del pentest). */
+/* ⚠️ The "Cerrar" button no longer carries the `active` class (it was painted
+   as a selected tab with opacity .5 — visual artifact from the pentest). */
 .settings .setting-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .settings .setting-row > div { flex:1; min-width:0; }
 .settings .setting-row input[type="checkbox"] {
@@ -439,11 +439,11 @@ a { color: var(--text-link); }
   color:var(--header-primary); word-break:break-all;
 }
 
-/* ============ U-2 (tareas usuario): voice-bar adaptativo ============
-   El ancho del panel se mide con una CONTAINER QUERY: si la barra lateral
-   es estrecha (≤300px), la info del canal de voz y los controles se apilan
-   en vez de recortar el texto ("General" / "Solo tú."). El ancho por
-   defecto de la sidebar subió a 320px (AppLayout) como primera línea. */
+/* ============ U-2 (user tasks): adaptive voice-bar ============
+   The panel width is measured with a CONTAINER QUERY: if the sidebar
+   is narrow (≤300px), the voice channel info and the controls stack
+   instead of cutting off the text ("General" / "Solo tú."). The default
+   sidebar width went up to 320px (AppLayout) as a first line of defense. */
 .channel-sidebar { container-type:inline-size; }
 @container (max-width: 300px) {
   .voice-bar { flex-wrap:wrap; height:auto; min-height:52px; padding:4px 8px; }
@@ -451,17 +451,17 @@ a { color: var(--text-link); }
   .voice-controls { width:100%; justify-content:space-around; }
 }
 
-/* ============ R3-3 (ronda 3): layout responsive móvil (<768px) ============
-   El pentest midió 562px de layout fijo en un viewport de 390px (scroll
-   horizontal permanente en TODAS las vistas). Ahora:
-   - la barra lateral y la lista de miembros son DRAWERS superpuestos
-     (se abren con ☰ / 👥 en la cabecera del chat, `.mobile-only`);
-   - el chat ocupa todo el ancho disponible;
-   - los splitters desaparecen;
-   - se reducen paddings para maximizar el espacio útil. */
+/* ============ R3-3 (round 3): mobile responsive layout (<768px) ============
+   The pentest measured 562px of fixed layout in a 390px viewport (permanent
+   horizontal scroll in ALL views). Now:
+   - the sidebar and the member list are overlay DRAWERS
+     (opened with ☰ / 👥 in the chat header, `.mobile-only`);
+   - the chat takes the full available width;
+   - the splitters disappear;
+   - paddings are reduced to maximize usable space. */
 .mobile-only { display:none; }
 .header-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.drawer-backdrop { display:none; } /* solo se muestra en el media query móvil */
+.drawer-backdrop { display:none; } /* only shown in the mobile media query */
 
 @media (max-width: 767px) {
   .mobile-only { display:flex; }
@@ -497,14 +497,14 @@ a { color: var(--text-link); }
   .typing-indicator { padding:2px 12px; }
   .input-wrap { padding:0 8px 12px; }
 
-  /* en táctil no hay hover: las acciones de canal/miembro se muestran siempre */
+  /* on touch there is no hover: channel/member actions are always shown */
   .chan-actions { display:inline-flex; }
   .member-row .m-actions { display:flex; }
 }
 
 /* ============ QA 2026-12-18 (B1 UI + A1-A5 + P2-12/13) ============ */
 
-/* A5: skip-link «saltar al contenido» — oculto hasta recibir foco. */
+/* A5: «skip to content» skip-link — hidden until focused. */
 .skip-link {
   position:absolute; left:-9999px; top:8px; z-index:1000;
   background:var(--brand, #5865F2); color:#fff; padding:8px 16px;
@@ -512,14 +512,14 @@ a { color: var(--text-link); }
 }
 .skip-link:focus { left:8px; }
 
-/* B1: indicador de mensaje fijado. */
+/* B1: pinned message indicator. */
 .pinned-flag {
   display:flex; align-items:center; gap:6px;
   color:var(--text-muted); font-size:12px; font-weight:600;
   margin-bottom:2px;
 }
 
-/* B1: botón 📌 de la cabecera + contador de fijados. */
+/* B1: 📌 button in the header + pinned counter. */
 .pin-btn { position:relative; }
 .pin-count {
   position:absolute; top:-4px; right:-4px; min-width:16px; height:16px;
@@ -528,7 +528,7 @@ a { color: var(--text-link); }
   justify-content:center; padding:0 4px; line-height:1;
 }
 
-/* B1: panel de fijados (modal). */
+/* B1: pinned panel (modal). */
 .pins-list { display:flex; flex-direction:column; gap:10px; margin-top:8px; }
 .pin-item {
   border:1px solid var(--divider); border-radius:6px; padding:10px 12px;
@@ -540,20 +540,20 @@ a { color: var(--text-link); }
   display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
 }
 
-/* B1: resaltado breve al saltar a un mensaje fijado. */
+/* B1: brief highlight when jumping to a pinned message. */
 .flash-highlight { animation:flashHighlight 1.6s ease-out; border-radius:6px; }
 @keyframes flashHighlight {
   0% { background:rgba(88,101,242,.28); }
   100% { background:transparent; }
 }
 
-/* P2-12: indicador E2E en la cabecera del DM. */
+/* P2-12: E2E indicator in the DM header. */
 .e2e-badge {
   display:flex; align-items:center; gap:6px; color:var(--text-muted);
   font-size:12px; font-weight:600; padding:4px 8px; border-radius:12px;
   border:1px solid var(--divider); white-space:nowrap;
 }
 @media (max-width: 767px) {
-  /* en móvil sólo el candado (el texto largas la cabecera) */
+  /* on mobile only the padlock (the text makes the header too long) */
   .e2e-badge .e2e-badge-text { display:none; }
 }

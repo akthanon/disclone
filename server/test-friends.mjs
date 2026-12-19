@@ -1,5 +1,5 @@
-// Test del sistema de amigos: búsqueda, solicitudes, aceptación, MD y
-// regresión del bug replyTo:null (400).
+// Friends-system test: search, requests, acceptance, DM and
+// regression of the replyTo:null bug (400).
 const BASE = "https://localhost:4000/api";
 let pass = 0, fail = 0;
 const ok = (name) => { pass++; console.log("  ✅", name); };
@@ -27,38 +27,38 @@ async function req(path, { method = "GET", token, body } = {}) {
   const aName = a.data.user.username, bName = b.data.user.username;
   if (aTok && bTok) ok("register dos usuarios");
 
-  // Búsqueda global encuentra al otro usuario. OJO: se busca con el nombre
-  // COMPLETO — la variante parcial (`bName.slice(0,6)`="bruno_") activa el
-  // comodín `_` de SQL LIKE y, con `ORDER BY username LIMIT 12`, los
-  // bruno_* acumulados por ejecuciones anteriores desplazaban al usuario
-  // nuevo fuera del resultado.
+  // Global search finds the other user. NOTE: the search uses the FULL
+  // name — the partial variant (`bName.slice(0,6)`="bruno_") activates
+  // the `_` wildcard of SQL LIKE and, with `ORDER BY username LIMIT 12`,
+  // the bruno_* accumulated by earlier runs pushed the new user out of
+  // the result.
   const search = await req(`/users/search?q=${encodeURIComponent(bName)}`, { token: aTok });
   if (search.data.users?.some((u) => u.id === bId)) ok("búsqueda global encuentra usuarios");
   else bad("búsqueda", new Error("no encontró al usuario"));
 
-  // Solicitud de ana → bruno por username
+  // Request from ana → bruno by username
   const reqSend = await req("/friends", { method: "POST", token: aTok, body: { username: bName } });
   if (reqSend.status === 201) ok("ana envía solicitud a bruno");
   else bad("enviar solicitud", new Error("status " + reqSend.status + " " + JSON.stringify(reqSend.data)));
 
-  // Duplicada → 409
+  // Duplicate → 409
   const dup = await req("/friends", { method: "POST", token: aTok, body: { username: bName } });
   if (dup.status === 409) ok("solicitud duplicada rechazada (409)");
   else bad("duplicada", new Error("esperaba 409, recibió " + dup.status));
 
-  // A la inversa (bruno→ana con pendiente) → auto-aceptación mutua
+  // The reverse (bruno→ana with a pending one) → mutual auto-acceptance
   const back = await req("/friends", { method: "POST", token: bTok, body: { username: aName } });
   if (back.status === 200 && back.data.autoAccepted) ok("solicitud mutua se auto-acepta");
   else bad("auto-aceptación", new Error("status " + back.status + " " + JSON.stringify(back.data)));
 
-  // Ambos ven al otro como amigo
+  // Both see each other as friend
   const fa = await req("/friends", { token: aTok });
   const fb = await req("/friends", { token: bTok });
   if (fa.data.friends?.some((f) => f.user.id === bId) && fb.data.friends?.some((f) => f.user.id === aId))
     ok("lista de amigos simétrica");
   else bad("lista de amigos", new Error(JSON.stringify(fa.data).slice(0, 120)));
 
-  // Agregar ya-amigo → 409
+  // Adding an existing friend → 409
   const again = await req("/friends", { method: "POST", token: aTok, body: { userId: bId } });
   if (again.status === 409) ok("agregar ya un amigo rechazado (409)");
   else bad("ya-amigo", new Error("esperaba 409, recibió " + again.status));
@@ -69,7 +69,7 @@ async function req(path, { method = "GET", token, body } = {}) {
   if (chId) ok("abrir MD ana↔bruno (id " + chId + ")");
   else bad("abrir MD", new Error(JSON.stringify(dm.data)));
 
-  // El bug que reportó el usuario: el cliente manda replyTo:null → antes 400
+  // The bug the user reported: the client sends replyTo:null → before, 400
   const m1 = await req(`/channels/${chId}/messages`, {
     method: "POST", token: aTok,
     body: { content: "hola con replyTo null", replyTo: null, enc: undefined, nonce: undefined },
@@ -77,7 +77,7 @@ async function req(path, { method = "GET", token, body } = {}) {
   if (m1.status === 201) ok("mensaje con replyTo:null funciona (antes daba 400)");
   else bad("replyTo:null", new Error("status " + m1.status + " " + JSON.stringify(m1.data)));
 
-  // Respuesta citada real
+  // Real quoted reply
   const m2 = await req(`/channels/${chId}/messages`, {
     method: "POST", token: bTok,
     body: { content: "respondiendo", replyTo: m1.data.message.id },
@@ -85,7 +85,7 @@ async function req(path, { method = "GET", token, body } = {}) {
   if (m2.status === 201 && m2.data.message.replyTo === m1.data.message.id) ok("respuesta citada (replyTo) preservada");
   else bad("replyTo cite", new Error(JSON.stringify(m2.data).slice(0, 120)));
 
-  // Eliminar amistad
+  // Remove friendship
   const del = await req(`/friends/${bId}`, { method: "DELETE", token: aTok });
   if (del.status === 200) ok("eliminar amistad");
   else bad("eliminar amistad", new Error("status " + del.status));

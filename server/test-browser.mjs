@@ -1,23 +1,23 @@
-// PRUEBA REAL EN NAVEGADORES (Playwright + Chromium): dos usuarios con
-// dispositivos fake (mic con tono real, cámara) y captura de pestaña
-// automática para getDisplayMedia. Cubre:
-//   VOZ/VÍDEO (regresiones antiguas):
-//   1. Ambos usuarios ENTRAN en la llamada y SE VEN entre sí ("2 personas")
-//   2. A enciende cámara → a B le llega vídeo vivo (videoWidth > 0)
-//   3. A comparte pantalla → tile de pantalla en B
-//   3b. AUDIO: micrófono de A se oye en B (RMS del tono fake) + audio de la
-//       pantalla compartida llega como 2º track de audio + <audio> dedicado
-//   4. B sale y REENTRA mientras A sigue compartiendo → recibe el vídeo
-//   5. Recarga de B → CERO 401 en /api/*
-//   NUEVAS FUNCIONES:
-//   6. Chat: previsualización + envío de imágenes (1 y varias en un mensaje)
-//      en tiempo real entre A y B
-//   7. Canales: crear (＋), renombrar y borrar (✏️) con actualización EN
-//      TIEMPO REAL en ambos navegadores; miembro normal sin controles
-//   8. Eliminar cuenta desde Configuración → vuelves al login y el usuario
-//      deja de existir en la API
-//   9. Seguridad: sin violaciones CSP en consola, bundle nuevo servido,
-//      cero 401 en toda la sesión, sin errores JS
+// REAL BROWSER TEST (Playwright + Chromium): two users with
+// fake devices (mic with a real tone, camera) and automatic tab
+// capture for getDisplayMedia. Covers:
+//   VOICE/VIDEO (older regressions):
+//   1. Both users ENTER the call and SEE each other ("2 personas")
+//   2. A turns on camera → B receives live video (videoWidth > 0)
+//   3. A shares screen → screen tile in B
+//   3b. AUDIO: A's microphone is heard in B (RMS of the fake tone) + the
+//       shared screen's audio arrives as 2nd audio track + dedicated <audio>
+//   4. B leaves and RE-ENTERS while A keeps sharing → receives the video
+//   5. B reloads → ZERO 401s in /api/*
+//   NEW FEATURES:
+//   6. Chat: preview + sending images (1 and several in one message)
+//      in real time between A and B
+//   7. Channels: create (＋), rename and delete (✏️) with updates in REAL
+//      TIME in both browsers; normal member without controls
+//   8. Delete account from Settings → you go back to login and the user
+//      stops existing in the API
+//   9. Security: no CSP violations in console, new bundle served,
+//      zero 401s in the whole session, no JS errors
 import { chromium } from "playwright";
 import fs from "node:fs";
 
@@ -49,14 +49,14 @@ async function hasLiveVideo(page, timeoutMs = 25000) {
   return false;
 }
 
-// PNG 1x1 válido para las pruebas de subida de imágenes
+// Valid 1x1 PNG for the image-upload tests
 const PNG_BUF = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64"
 );
 
-// WAV de tono (1 kHz) para --use-file-for-fake-audio-capture: el micrófono
-// fake emite un tono REAL y podemos medir que el audio viaja de A → B.
+// Tone WAV (1 kHz) for --use-file-for-fake-audio-capture: the fake
+// microphone emits a REAL tone and we can measure that the audio travels from A → B.
 function makeToneWav(path, seconds = 5, freq = 1000, rate = 48000, amp = 0.4) {
   fs.mkdirSync("/tmp/opencode", { recursive: true });
   const n = Math.floor(seconds * rate);
@@ -72,8 +72,8 @@ function makeToneWav(path, seconds = 5, freq = 1000, rate = 48000, amp = 0.4) {
   fs.writeFileSync(path, buf);
 }
 
-// Mide el pico RMS del audio remoto en B (WebAudio AnalyserNode). Con el tono
-// fake de 1 kHz, un RMS > 0.01 demuestra que el audio viaja de verdad.
+// Measures the peak RMS of the remote audio in B (WebAudio AnalyserNode). With
+// the fake 1 kHz tone, an RMS > 0.01 proves the audio really travels.
 async function measureRemoteAudioRms(page, ms = 2500) {
   return page.evaluate(async (ms) => {
     const v = window.__voice;
@@ -114,16 +114,16 @@ async function measureRemoteAudioRms(page, ms = 2500) {
   fs.writeFileSync("/tmp/opencode/test-img-1.png", PNG_BUF);
   fs.writeFileSync("/tmp/opencode/test-img-2.png", PNG_BUF);
 
-  // --- setup vía API: usuarios + servidor + canal de voz ---
+  // --- setup via API: users + server + voice channel ---
   const a = await req("/auth/register", { method: "POST", body: { username: `bw_a_${ts}`, email: `bw_a_${ts}@t.com`, password: "password123" } });
   const b = await req("/auth/register", { method: "POST", body: { username: `bw_b_${ts}`, email: `bw_b_${ts}@t.com`, password: "password123" } });
   const srv = await req("/servers", { method: "POST", token: a.accessToken, body: { name: srvName } });
   const srvId = srv.server.id;
   const detail = await req(`/servers/${srvId}`, { token: a.accessToken });
   const voiceCh = detail.channels.find((c) => c.type === "voice");
-  const chName = voiceCh?.name; // el servidor crea un canal de voz por defecto
+  const chName = voiceCh?.name; // the server creates a voice channel by default
   console.log(`setup: servidor "${srvName}" (#${srvId}), canal de voz "${chName}"`);
-  // B se une al servidor vía invite (como haría un usuario real con el enlace)
+  // B joins the server via invite (as a real user would with the link)
   const inv = await req(`/servers/${srvId}/invite`, { method: "POST", token: a.accessToken });
   const joinB = await req(`/servers/join/${inv.code}`, { method: "POST", token: b.accessToken });
   if (joinB.error) throw new Error("B no pudo unirse al servidor: " + joinB.error);
@@ -133,9 +133,9 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       "--no-sandbox",
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
-      // micrófono fake con un tono REAL (medible con AnalyserNode)
+      // fake microphone with a REAL tone (measurable with AnalyserNode)
       `--use-file-for-fake-audio-capture=${TONE}`,
-      // getDisplayMedia selecciona la pestaña actual automáticamente
+      // getDisplayMedia selects the current tab automatically
       "--auto-select-tab-capture-source-to-display",
       "--autoplay-policy=no-user-gesture-required",
     ],
@@ -147,7 +147,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       permissions: ["camera", "microphone"],
       viewport: { width: 1280, height: 800 },
     });
-    // U-10: Chromium headless es en-US → la app detectaría EN; fijamos ES.
+    // U-10: headless Chromium is en-US → the app would detect EN; we set ES.
     await ctx.addInitScript(() => { try { localStorage.setItem("disclone:ui:lang", "es"); } catch {} });
     const page = await ctx.newPage();
     const api401 = [];
@@ -165,7 +165,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     page.__errors = errors;
     page.__logs = logs;
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
-    // Login REAL por la UI (sin atajos de localStorage)
+    // REAL login through the UI (no localStorage shortcuts)
     await page.fill('input[type="email"]', u.user.email, { timeout: 15000 });
     await page.fill('input[type="password"]', "password123");
     await page.getByRole("button", { name: /Iniciar sesión/i }).click();
@@ -174,10 +174,10 @@ async function measureRemoteAudioRms(page, ms = 2500) {
   }
 
   async function enterServerAndVoice(page, serverName, channelName) {
-    // el rail muestra el nombre completo en el atributo title
+    // the rail shows the full name in the title attribute
     await page.locator(`.rail-item[title="${serverName}"]`).click({ timeout: 15000 });
-    // filas de canal de voz (llevan .voice-icon 🔊); hasText es case-insensitive
-    // y sin esto habría matcheado también el canal de texto "general"
+    // voice channel rows (they carry .voice-icon 🔊); hasText is case-insensitive
+    // and without this it would also match the "general" text channel
     await page
       .locator(".channel-item:has(.voice-icon)", { hasText: channelName })
       .first()
@@ -198,24 +198,24 @@ async function measureRemoteAudioRms(page, ms = 2500) {
   try {
     pa = await openUser(a, "A");
     pb = await openUser(b, "B");
-    // A entra primero
+    // A enters first
     await enterServerAndVoice(pa, srvName, chName);
     await enterServerAndVoice(pb, srvName, chName);
 
-    // --- 1. Los dos salen en la llamada ---
+    // --- 1. Both appear in the call ---
     await pa.waitForSelector('.voice-bar', { timeout: 15000 });
     await pb.waitForSelector('.voice-bar', { timeout: 15000 });
     await pa.waitForFunction(() => document.querySelector(".v-quality")?.textContent?.includes("2 personas"), null, { timeout: 20000 });
     await pb.waitForFunction(() => document.querySelector(".v-quality")?.textContent?.includes("2 personas"), null, { timeout: 20000 });
     ok("ambos usuarios aparecen en la llamada ('2 personas')");
 
-    // --- 2. A enciende cámara → B recibe vídeo vivo ---
+    // --- 2. A turns on camera → B receives live video ---
     await pa.locator('button[title="Encender cámara"]').click();
     const bSeesCam = await hasLiveVideo(pb);
     if (bSeesCam) ok("B ve el vídeo EN VIVO de la cámara de A");
     else bad("B ve la cámara de A", new Error("ningún <video> con frames en 25s"));
 
-    // --- 3. A comparte pantalla → B ve tile de pantalla ---
+    // --- 3. A shares screen → B sees screen tile ---
     await pa.locator('button[title="Compartir pantalla"]').click();
     let bSeesScreen = false;
     try {
@@ -225,10 +225,10 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     if (bSeesScreen) ok("B ve la PANTALLA compartida de A (tile 🖥️ con frames)");
     else bad("pantalla compartida en B", new Error("no apareció tile de pantalla con vídeo"));
 
-    // --- 3b. AUDIO de pantalla compartida (tarea 1) ---
-    // A captura con getDisplayMedia({audio:true}); el navegador headless puede
-    // no dar pista de audio de sistema → el fallback vídeo-only es válido.
-    await wait(2500); // dar tiempo a la renegociación del 2º track de audio
+    // --- 3b. Shared-screen AUDIO (task 1) ---
+    // A captures with getDisplayMedia({audio:true}); the headless browser may
+    // not provide a system audio track → the video-only fallback is valid.
+    await wait(2500); // give time for the renegotiation of the 2nd audio track
     const aScreen = await pa.evaluate(() => {
       const v = window.__voice;
       return {
@@ -238,7 +238,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       };
     });
     if (aScreen.screenOn && aScreen.hasScreenAudio) {
-      // El stream remoto de B debe llevar ahora 2+ tracks de audio (mic+pantalla)
+      // B's remote stream must now carry 2+ audio tracks (mic+screen)
       const twoTracks = await pb
         .waitForFunction(
           () => {
@@ -256,8 +256,8 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     } else {
       console.log("  ℹ️ headless no dio audio de sistema → fallback vídeo-only (esperado en este entorno)");
     }
-    // El audio remoto se reproduce SIEMPRE por un <audio> dedicado y los
-    // <video> van muteados (anti-eco / anti-duplicado).
+    // Remote audio is ALWAYS played through a dedicated <audio> and the
+    // <video>s go muted (anti-echo / anti-duplicate).
     const audioStruct = await pb.evaluate(() => {
       const els = [...document.querySelectorAll(".video-tile audio")];
       return {
@@ -269,7 +269,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     if (audioStruct.bound > 0 && audioStruct.videosMuted) ok("audio remoto vía <audio> dedicado; <video> muteados (sin eco)");
     else bad("estructura audio", new Error(JSON.stringify(audioStruct)));
 
-    // --- 3c. El audio del micrófono de A se OYE realmente en B ---
+    // --- 3c. A's microphone audio is REALLY heard in B ---
     const micState = await pa.evaluate(() => window.__voice.micOn);
     if (!micState) { await pa.locator('button[title="Activar micrófono"]').click(); await wait(800); }
     const rms = await measureRemoteAudioRms(pb, 2500);
@@ -280,26 +280,26 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       bad("audio micrófono A→B", new Error("RMS ~0 con mic activo: el audio no viaja"));
     }
 
-    // --- 4. B sale y reentra mientras A comparte → recibe vídeo tarde ---
+    // --- 4. B leaves and re-enters while A shares → receives video late ---
     await pb.locator('button[title="Desconectar"]').click();
     await wait(1500);
-    await enterServerAndVoice(pb, srvName, chName); // re-entra (A sigue compartiendo)
+    await enterServerAndVoice(pb, srvName, chName); // re-enters (A keeps sharing)
     const bLateJoin = await hasLiveVideo(pb, 30000);
     if (bLateJoin) ok("B que entra TARDE recibe la transmisión activa");
     else bad("late-join con vídeo activo", new Error("B no recibió vídeo al reentrar"));
 
-    // --- 5. Recarga de B → cero 401 ---
+    // --- 5. B reloads → zero 401 ---
     pa.__api401.length = 0;
     pb.__api401.length = 0;
     await pb.reload({ waitUntil: "domcontentloaded" });
     await pb.waitForSelector(".voice-bar, .server-rail, [class*=server]", { timeout: 20000 }).catch(() => {});
-    await wait(4000); // dar tiempo a cualquier carga en paralelo
+    await wait(4000); // give time for any parallel loading
     if (pb.__api401.length === 0) ok("recarga sin ningún 401 en /api/*");
     else bad("401 tras recarga", new Error(pb.__api401.join(", ")));
 
     // ==================================================================
-    // TAREA 2 — Envío de imágenes en el chat (previsualización, caption,
-    // multi-archivo en UN mensaje, entrega en tiempo real)
+    // TASK 2 — Sending images in chat (preview, caption,
+    // multi-file in ONE message, real-time delivery)
     // ==================================================================
     console.log("— Chat: envío de imágenes —");
     await enterServerText(pa, srvName, "general");
@@ -318,7 +318,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       .catch(() => false);
     if (aSeesImg) ok("imagen + caption enviados y renderizados en el chat de A");
     else bad("imagen en A", new Error("el mensaje con adjunto no apareció"));
-    // B entra al canal de texto y ve el historial con la imagen
+    // B enters the text channel and sees the history with the image
     await enterServerText(pb, srvName, "general");
     const bHistImg = await pb
       .waitForFunction(() => document.querySelectorAll(".message .attachments img").length >= 1, null, { timeout: 15000 })
@@ -326,12 +326,12 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       .catch(() => false);
     if (bHistImg) ok("B ve la imagen en el historial del canal");
     else bad("imagen en B (historial)", new Error("B no vio la imagen"));
-    // Multi-archivo: 2 imágenes SIN caption en UN solo mensaje
+    // Multi-file: 2 images WITHOUT caption in ONE single message
     await pa.locator(".input-box input[type=file]").setInputFiles(["/tmp/opencode/test-img-1.png", "/tmp/opencode/test-img-2.png"]);
     await pa.waitForSelector(".pending-files .pf", { timeout: 5000 });
     const pfCount = await pa.locator(".pending-files .pf").count();
     if (pfCount === 2) ok("previsualización de 2 archivos a la vez");
-    await pa.locator(".input-box textarea").press("Enter"); // caption vacío + archivos
+    await pa.locator(".input-box textarea").press("Enter"); // empty caption + files
     const aMulti = await pa
       .waitForFunction(
         () => [...document.querySelectorAll(".message")].some((m) => m.querySelectorAll(".attachments img").length >= 2),
@@ -342,7 +342,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
       .catch(() => false);
     if (aMulti) ok("2 imágenes en UN solo mensaje (multi-archivo)");
     else bad("multi-archivo A", new Error("no apareció mensaje con 2 adjuntos"));
-    // Llega en tiempo real a B (socket message:new) SIN recargar
+    // Arrives in real time to B (socket message:new) WITHOUT reloading
     const bMulti = await pb
       .waitForFunction(
         () => [...document.querySelectorAll(".message")].some((m) => m.querySelectorAll(".attachments img").length >= 2),
@@ -355,24 +355,24 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     else bad("multi-archivo B", new Error("B no recibió el mensaje con 2 adjuntos"));
 
     // ==================================================================
-    // TAREA 3 — CRUD de canales desde la barra lateral, en tiempo real
+    // TASK 3 — Channel CRUD from the sidebar, in real time
     // ==================================================================
     console.log("— Canales: crear / renombrar / borrar —");
-    // B es miembro normal: NO ve controles de gestión
+    // B is a normal member: sees NO management controls
     const bAddBtns = await pb.locator(".group-add").count();
     if (bAddBtns === 0) ok("miembro normal sin botón ＋ ni ✏️ (permisos)");
     else bad("permisos UI", new Error("B ve " + bAddBtns + " botones ＋ sin permiso"));
-    // A crea un canal de texto con nombre "sucio" → el servidor lo sanitiza
+    // A creates a text channel with a "dirty" name → the server sanitizes it
     await pa.locator(".group-add").first().click();
     await pa.waitForSelector(".modal", { timeout: 5000 });
     await pa.locator(".modal input").first().fill("canal e2e prueba");
     await pa.getByRole("button", { name: "Crear canal" }).click();
     await pa.locator(".channel-item", { hasText: "canal-e2e-prueba" }).first().waitFor({ timeout: 10000 });
     ok("crear canal de texto desde la barra lateral (nombre sanitizado)");
-    // B lo ve SIN recargar (broadcast socket channel:create)
+    // B sees it WITHOUT reloading (socket channel:create broadcast)
     await pb.locator(".channel-item", { hasText: "canal-e2e-prueba" }).first().waitFor({ timeout: 15000 });
     ok("B ve el canal nuevo en TIEMPO REAL (sin recargar)");
-    // A lo renombra (✏️ → modal → Guardar)
+    // A renames it (✏️ → modal → Guardar)
     let row = pa.locator(".channel-item", { hasText: "canal-e2e-prueba" }).first();
     await row.hover();
     await row.locator(".chan-actions button").click();
@@ -382,7 +382,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     await pa.locator(".channel-item", { hasText: "canal-renombrado-ok" }).first().waitFor({ timeout: 10000 });
     await pb.locator(".channel-item", { hasText: "canal-renombrado-ok" }).first().waitFor({ timeout: 15000 });
     ok("renombrar canal en tiempo real (visible en A y B)");
-    // A lo borra (✏️ → 🗑️ Eliminar → confirmar)
+    // A deletes it (✏️ → 🗑️ Eliminar → confirm)
     row = pa.locator(".channel-item", { hasText: "canal-renombrado-ok" }).first();
     await row.hover();
     await row.locator(".chan-actions button").click();
@@ -392,14 +392,14 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     await pa.locator(".channel-item", { hasText: "canal-renombrado-ok" }).first().waitFor({ state: "detached", timeout: 10000 });
     await pb.locator(".channel-item", { hasText: "canal-renombrado-ok" }).first().waitFor({ state: "detached", timeout: 15000 });
     ok("borrar canal con confirmación, en tiempo real (A y B)");
-    // Canal de VOZ: ＋ del grupo de voz → se crea con 🔊
+    // VOICE channel: ＋ of the voice group → created with 🔊
     await pa.locator(".group-add").nth(1).click();
     await pa.waitForSelector(".modal", { timeout: 5000 });
     await pa.locator(".modal input").first().fill("sala e2e");
     await pa.getByRole("button", { name: "Crear canal" }).click();
     await pa.locator(".channel-item:has(.voice-icon)", { hasText: "sala-e2e" }).first().waitFor({ timeout: 10000 });
     ok("crear canal de VOZ desde la barra lateral");
-    // limpieza: borrar la sala de voz creada
+    // cleanup: delete the voice room created
     row = pa.locator(".channel-item:has(.voice-icon)", { hasText: "sala-e2e" }).first();
     await row.hover();
     await row.locator(".chan-actions button").click();
@@ -409,7 +409,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     await pa.locator(".channel-item", { hasText: "sala-e2e" }).first().waitFor({ state: "detached", timeout: 10000 });
 
     // ==================================================================
-    // TAREA 4 — Eliminar cuenta desde la UI (Configuración → Zona de peligro)
+    // TASK 4 — Delete account from the UI (Settings → Danger Zone)
     // ==================================================================
     console.log("— Eliminar cuenta —");
     const du = await req("/auth/register", { method: "POST", body: { username: `bw_del_${ts}`, email: `bw_del_${ts}@t.com`, password: "password123" } });
@@ -428,14 +428,14 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     await pc2.waitForSelector(".modal", { timeout: 5000 });
     await pc2.locator('.modal input[type="password"]').fill("password123");
     await pc2.locator('.modal input[placeholder="ELIMINAR"]').fill("ELIMINAR");
-    // Vigila la respuesta DELETE para tolerar 429 (deleteLimiter 10/15min se
-    // agota con ejecuciones repetidas de las suites — no es fallo del fix).
+    // Watches the DELETE response to tolerate 429 (deleteLimiter 10/15min is
+    // exhausted by repeated suite runs — not a failure of the fix).
     let delStatus = null;
     pc2.on("response", (r) => {
       if (r.url().includes("/api/users/me") && r.request().method() === "DELETE") delStatus = r.status();
     });
     await pc2.getByRole("button", { name: /definitivamente/ }).click();
-    // El store se limpia → la app vuelve a la pantalla de login
+    // The store is cleared → the app goes back to the login screen
     const backToLogin = await pc2
       .waitForSelector('input[type="email"]', { timeout: 20000 })
       .then(() => true)
@@ -463,7 +463,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     await pctx.close().catch(() => {});
 
     // ==================================================================
-    // TAREA 5 + global — Seguridad vista desde el navegador
+    // TASK 5 + global — Security seen from the browser
     // ==================================================================
     console.log("— Seguridad en el navegador —");
     const cspViol = [...pa.__logs, ...pb.__logs].filter((l) => /Content Security Policy|Refused to/i.test(l));
@@ -479,7 +479,7 @@ async function measureRemoteAudioRms(page, ms = 2500) {
     if (allErrors.length === 0) ok("sin errores de JavaScript en ninguna página");
     else bad("pageerror", new Error(allErrors.slice(0, 3).join(" | ")));
 
-    // limpieza: A deja de compartir y sale
+    // cleanup: A stops sharing and leaves
     await pa.locator('button[title="Dejar de compartir"]').click({ timeout: 5000 }).catch(() => {});
   } catch (e) {
     bad("flujo general", e);

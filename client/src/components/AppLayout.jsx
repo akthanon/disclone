@@ -9,14 +9,14 @@ import VoiceConnectBar from "./voice/VoiceConnectBar.jsx";
 import VideoStage from "./voice/VideoStage.jsx";
 import UserPanel from "./UserPanel.jsx";
 
-// ---------- Redimensionado de paneles (UX 2026-12) ----------
-// La interfaz se "saturaba" a tamaños de ventana concretos: sidebar y lista
-// de miembros tenían ancho FIJO y el chat se comprimía. Ahora ambos paneles
-// son arrastrables (splitter), con mínimos/máximos sensatos y la anchura se
-// PERSISTE en localStorage (sobrevive a recargas y sesiones nuevas).
+// ---------- Panel resizing (UX 2026-12) ----------
+// The interface "got crowded" at specific window sizes: the sidebar and member
+// list had FIXED width and the chat got squeezed. Now both panels
+// are draggable (splitter), with sensible min/max values and the width is
+// PERSISTED in localStorage (survives reloads and new sessions).
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const RAIL_W = 72; // .server-rail es de ancho fijo (CSS)
+const RAIL_W = 72; // .server-rail has a fixed width (CSS)
 const SPLITTER_W = 5;
 
 function usePersistedWidth(key, def, lo, hi) {
@@ -68,17 +68,17 @@ export default function AppLayout() {
   const voiceChannelId = useStore((s) => s.voiceChannelId);
   const currentChannel = useStore((s) => s.currentChannel);
   const t = useT();
-  // R3-3 (ronda 3): drawers móviles — la sidebar y los miembros se abren
-  // como capas superpuestas (☰ / 👥 en la cabecera del chat).
+  // R3-3 (round 3): mobile drawers — the sidebar and members open
+  // as overlay layers (☰ / 👥 in the chat header).
   const mobileSidebarOpen = useStore((s) => s.mobileSidebarOpen);
   const mobileMembersOpen = useStore((s) => s.mobileMembersOpen);
   const closeMobileDrawers = useStore((s) => s.closeMobileDrawers);
 
-  // U-2 (tareas usuario): el ancho POR DEFECTO de la barra lateral sube de
-  // 240 a 320 px: en llamadas el texto del canal de voz ("General" /
-  // "Solo tú.") quedaba recortado con 240. Los anchos guardados por el
-  // usuario se respetan (y el voice-bar además se adapta a anchos estrechos
-  // vía container query, así que el texto cabe SIEMPRE).
+  // U-2 (user tasks): the DEFAULT width of the sidebar goes from
+  // 240 to 320 px: in calls the voice channel text ("General" /
+  // "Solo tú.") got cut off at 240. Widths saved by the
+  // user are respected (and the voice-bar also adapts to narrow widths
+  // via container query, so the text ALWAYS fits).
   const [sidebarW, setSidebarW] = usePersistedWidth("disclone:ui:sidebarW", 320, 180, 480);
   const [memberW, setMemberW] = usePersistedWidth("disclone:ui:memberW", 240, 180, 480);
 
@@ -91,15 +91,15 @@ export default function AppLayout() {
       className="app"
       style={{ "--sidebar-w": sidebarW + "px", "--member-w": memberW + "px" }}
     >
-      {/* A5 (QA 2026-12-18): skip-link «saltar al contenido» — visible al
-          recibir foco con Tab (CSS .skip-link). */}
+      {/* A5 (QA 2026-12-18): «skip to content» skip-link — visible when
+          focused with Tab (CSS .skip-link). */}
       <a className="skip-link" href="#main-content">{t("Saltar al contenido")}</a>
 
       <ServerRail />
 
-      {/* A2 (QA 2026-12-18): landmarks semánticos — antes toda la app era
-          <div>: sin <nav>/<main>/<aside> un lector de pantalla no podía
-          navegar por regiones. */}
+      {/* A2 (QA 2026-12-18): semantic landmarks — before the whole app was
+          <div>: without <nav>/<main>/<aside> a screen reader could not
+          navigate by regions. */}
       <nav className={`channel-sidebar ${mobileSidebarOpen ? "open" : ""}`} aria-label={t("navChannelsAria")}>
         <ChannelSidebar />
         {voiceChannelId && <VoiceConnectBar />}
@@ -120,7 +120,7 @@ export default function AppLayout() {
         </>
       )}
 
-      {/* R3-3: fondo oscurecido tras los drawers móviles; toca para cerrar */}
+      {/* R3-3: darkened backdrop behind the mobile drawers; tap to close */}
       {anyDrawerOpen && <div className="drawer-backdrop" onClick={closeMobileDrawers} aria-hidden="true" />}
     </div>
   );

@@ -3,17 +3,17 @@ import { tServerError } from "./i18n.js";
 
 const API = "/api";
 
-// ⚠️ BUG CRÍTICO ARREGLADO: estas dos claves eran LA MISMA cadena (un
-// carácter "…" corrupto las igualaba) → access y refresh se guardaban en el
-// mismo slot y el refresh token pisaba al access token → TODAS las peticiones
-// salían con token erróneo (ráfaga de 401), el socket moría (nadie salía en
-// las llamadas) y la renovación proactiva nunca veía un JWT válido.
+// ⚠️ CRITICAL BUG FIXED: these two keys were the SAME string (a corrupt
+// "…" character made them equal) → access and refresh were stored in the
+// same slot and the refresh token overwrote the access token → ALL requests
+// went out with the wrong token (burst of 401s), the socket died (nobody
+// appeared in calls) and proactive refresh never saw a valid JWT.
 const TOKEN_KEY = "disclone:sess_m";
 const REFRESH_KEY = "disclone:sess_r";
 const USER_KEY = "disclone:user";
-// Clave corrupta antigua (ambos tokens compartían este slot). El valor
-// guardado era SIEMPRE el refresh token (setTokens lo escribía el último),
-// así que lo migramos a la clave correcta: el usuario NO pierde la sesión.
+// Old corrupt key (both tokens shared this slot). The stored value was
+// ALWAYS the refresh token (setTokens wrote it last), so we migrate it to
+// the correct key: the user does NOT lose their session.
 const LEGACY_KEY = "disclone:\u2026oken";
 try {
   const legacy = localStorage.getItem(LEGACY_KEY);
@@ -74,9 +74,9 @@ export async function refreshAccessToken() {
         measureClockSkew(res);
         let data = res.ok ? await res.json() : null;
         if (!data) {
-          // Recuperación multi-pestaña: otra pestaña pudo rotar el token
-          // entre medias. Reintenta UNA vez con el valor actual de
-          // localStorage (si cambió, es más nuevo que el que usamos).
+          // Multi-tab recovery: another tab may have rotated the token
+          // in the meantime. Retry ONCE with the current value from
+          // localStorage (if it changed, it's newer than the one we're using).
           const current = getTokens().refresh;
           if (current && current !== refresh) {
             const res2 = await doRefresh(current);
@@ -86,10 +86,10 @@ export async function refreshAccessToken() {
         if (!data) return null;
         setTokens(data);
         if (data.user) setStoredUser(data.user);
-        // El socket usa `auth` como función que lee localStorage en CADA
-        // handshake, así que el token nuevo se recoge solo. Si está caído
-        // (p. ej. el handshake anterior falló por token caducado), fuerza
-        // un reintento inmediato en vez de esperar al backoff.
+        // The socket uses `auth` as a function that reads localStorage on EVERY
+        // handshake, so the new token is picked up automatically. If it is down
+        // (e.g. the previous handshake failed due to an expired token), force
+        // an immediate retry instead of waiting for the backoff.
         import("./socket.js")
           .then((m) => {
             const s = m.getSocket();
@@ -109,8 +109,8 @@ export async function refreshAccessToken() {
   return refreshPromise;
 }
 
-// Renovación proactiva: úsala ANTES de disparar cargas en paralelo para
-// evitar la ráfaga de 401 cuando el access token ya caducó.
+// Proactive refresh: use it BEFORE firing parallel loads to avoid the
+// 401 burst when the access token has already expired.
 export async function ensureFreshToken() {
   const { access } = getTokens();
   if (tokenExpiringSoon(access)) {
@@ -118,9 +118,9 @@ export async function ensureFreshToken() {
   }
 }
 
-// Decodifica el payload de un JWT (base64url CON padding correcto — sin él,
-// atob lanza y tokenExpiringSoon devolvía false siempre → nunca había
-// renovación proactiva y la consola se llenaba de 401).
+// Decodes a JWT payload (base64url WITH correct padding — without it,
+// atob throws and tokenExpiringSoon always returned false → there was
+// never proactive refresh and the console filled up with 401s).
 function decodeJwtPayload(token) {
   try {
     const seg = String(token || "").split(".")[1];
@@ -133,19 +133,19 @@ function decodeJwtPayload(token) {
   }
 }
 
-// ¿El access token caduca en menos de 2 minutos? (renovación proactiva
-// para evitar ráfagas de 401 en consola al recargar la app)
+// Does the access token expire in less than 2 minutes? (proactive refresh
+// to avoid 401 bursts in the console when reloading the app)
 function tokenExpiringSoon(access) {
   if (!access) return false;
   const payload = decodeJwtPayload(access);
   return !!payload && typeof payload.exp === "number" && serverNowMs() / 1000 > payload.exp - 120;
 }
 
-// --- Corrección de skew de reloj -------------------------------------------
-// Si el reloj del dispositivo va retrasado/adelantado, tokenExpiringSoon
-// evalúa mal la expiración (nunca renueva a tiempo → ráfaga de 401).
-// Usamos la cabecera `Date` de una respuesta del propio servidor para
-// estimar el desfase y corregir todas las comparaciones de tiempo.
+// --- Clock skew correction -------------------------------------------
+// If the device clock runs slow/fast, tokenExpiringSoon evaluates
+// expiration incorrectly (never renews in time → 401 burst).
+// We use the `Date` header from a response from the server itself to
+// estimate the offset and correct all time comparisons.
 let clockSkewMs = 0; // serverTime - localTime
 let skewMeasured = false;
 function measureClockSkew(res) {
@@ -162,7 +162,7 @@ function serverNowMs() {
   return Date.now() + clockSkewMs;
 }
 
-// Id del usuario en sesión (para lógica WebRTC, p. ej. polite/impolite).
+// Id of the signed-in user (for WebRTC logic, e.g. polite/impolite).
 export function getMyId() {
   const u = getStoredUser();
   if (u?.id != null) return u.id;
@@ -180,7 +180,7 @@ async function request(path, options = {}, retry = true) {
   }
   if (access) headers["Authorization"] = `Bearer ${access}`;
 
-  // Renovación proactiva si el token está a punto de caducar
+  // Proactive refresh if the token is about to expire
   if (retry && tokenExpiringSoon(access)) {
     const fresh = await refreshAccessToken();
     if (fresh) headers["Authorization"] = `Bearer ${fresh}`;
@@ -193,8 +193,8 @@ async function request(path, options = {}, retry = true) {
     const newAccess = await refreshAccessToken();
     if (newAccess) {
       headers["Authorization"] = `Bearer ${newAccess}`;
-      // Reintentar y volver a pasar por el MISMO parseo/manejo de errores
-      // (antes se devolvía el Response sin parsear → datos undefined).
+      // Retry and go through the SAME parsing/error handling again
+      // (before, the Response was returned unparsed → undefined data).
       res = await fetch(`${API}${path}`, { ...options, headers });
     }
   }
@@ -202,9 +202,9 @@ async function request(path, options = {}, retry = true) {
   const ct = res.headers.get("content-type") || "";
   const data = ct.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
-    // B7 (QA 2026-12-18): los errores de negocio del servidor (español) se
-    // traducen a EN cuando la UI está en inglés; lo desconocido se deja tal
-    // cual (nunca se pierda el mensaje original).
+    // B7 (QA 2026-12-18): the server's business errors (Spanish) are
+    // translated to EN when the UI is in English; unknown ones are left
+    // as-is (never lose the original message).
     const raw = data && typeof data === "object" ? data.error : null;
     const err = new Error(tServerError(raw) || `Error ${res.status}`);
     err.status = res.status;
@@ -231,13 +231,13 @@ export const api = {
   logout: () => request("/auth/logout", { method: "POST", body: JSON.stringify({ refreshToken: getTokens().refresh }) }),
   me: () => request("/users/me"),
   updateMe: (body) => request("/users/me", { method: "PATCH", body: JSON.stringify(body) }),
-  // R2-9 (ronda 2): el mapa de transferencias es opcional:
-  // { servers: {serverId: nuevoOwnerId}, channels: {channelId: nuevoOwnerId} }
-  // (grupos de los que soy owner). Sin él, los servidores propios se borran.
+  // R2-9 (round 2): the transfers map is optional:
+  // { servers: {serverId: newOwnerId}, channels: {channelId: newOwnerId} }
+  // (groups I own). Without it, my own servers are deleted.
   deleteMe: (password, transfers) =>
     request("/users/me", { method: "DELETE", body: JSON.stringify(transfers ? { password, transfers } : { password }) }),
-  // R3-1: deviceId identifica de forma estable a este dispositivo; el
-  // servidor guarda la clave por (usuario, dispositivo) en user_device_keys.
+  // R3-1: deviceId stably identifies this device; the server stores the
+  // key per (user, device) in user_device_keys.
   setKey: (publicKey, deviceId) =>
     request("/users/me/key", {
       method: "PUT",
@@ -260,7 +260,7 @@ export const api = {
   renameChannel: (id, body) => request(`/channels/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteChannel: (id) => request(`/channels/${id}`, { method: "DELETE" }),
 
-  // ---- R2 (ronda 2): moderación, ciclo de vida, overwrites e invites ----
+  // ---- R2 (round 2): moderation, lifecycle, overwrites and invites ----
   kickMember: (serverId, userId) => request(`/servers/${serverId}/members/${userId}`, { method: "DELETE" }),
   banMember: (serverId, userId, reason) =>
     request(`/servers/${serverId}/ban`, { method: "POST", body: JSON.stringify({ userId, reason }) }),
@@ -284,12 +284,12 @@ export const api = {
   getChannel: (id) => request(`/channels/${id}`),
 
   messages: (channelId, params = "") => request(`/channels/${channelId}/messages${params}`),
-  // R3-4: mensaje suelto por id — la UI lo usa para previsualizar el mensaje
-  // citado (reply) sin depender del histórico cargado en memoria.
+  // R3-4: single message by id — the UI uses it to preview the quoted
+  // message (reply) without depending on the history loaded in memory.
   getMessage: (id) => request(`/messages/${id}`),
   sendMessage: (channelId, body) => request(`/channels/${channelId}/messages`, { method: "POST", body: JSON.stringify(body) }),
-  // Varios archivos en UN solo mensaje (con caption opcional): como Discord.
-  // Antes se mandaba un mensaje por archivo y el texto solo iba en el primero.
+  // Multiple files in ONE single message (with optional caption): like Discord.
+  // Before, one message was sent per file and the text only went in the first one.
   sendFiles: (channelId, files, content = "") => {
     const fd = new FormData();
     fd.append("content", content);
@@ -302,7 +302,7 @@ export const api = {
   pin: (id) => request(`/messages/${id}/pin`, { method: "POST" }),
   pins: (channelId) => request(`/channels/${channelId}/pins`),
 
-  // ---- amigos ----
+  // ---- friends ----
   searchUsers: (q) => request(`/users/search?q=${encodeURIComponent(q)}`),
   friends: () => request("/friends"),
   sendFriendRequest: ({ username, userId } = {}) =>

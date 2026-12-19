@@ -21,12 +21,12 @@ export default function VoiceConnectBar() {
   const [busy, setBusy] = useState(false);
   const t = useT();
 
-  // Nombre real del canal de voz (en vez del id numérico)
+  // Real name of the voice channel (instead of the numeric id)
   const chName = serverDetail?.channels?.find((c) => c.id === snap.channelId)?.name;
   const peerCount = (snap.peerIds || []).length;
 
   function disconnect() {
-    // U-2c: desconexión propia → sonido de «llamada terminada» (aunque estés solo)
+    // U-2c: own disconnect → «call ended» sound (even if you're alone)
     voiceManager.leave({ sound: true });
     useStore.setState({ voiceChannelId: null, voiceRoster: {} });
   }
@@ -57,9 +57,9 @@ export default function VoiceConnectBar() {
       </div>
 
       <div className="voice-controls" role="group" aria-label={t("Controles de llamada de voz")}>
-        {/* P2-13 (QA 2026-12-18): los controles solo tenían title — ahora
-            llevan aria-label (nombre accesible real) y aria-pressed para
-            el estado de los toggles. */}
+        {/* P2-13 (QA 2026-12-18): the controls only had title — now they
+            carry aria-label (real accessible name) and aria-pressed for
+            the state of the toggles. */}
         <button
           title={snap.micOn ? t("Silenciar") : t("Activar micrófono")}
           aria-label={snap.micOn ? t("Silenciar") : t("Activar micrófono")}

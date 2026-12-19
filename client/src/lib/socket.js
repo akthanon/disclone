@@ -10,13 +10,13 @@ export function getSocket() {
 function buildSocket(tokenOverride) {
   return io("/", {
     path: "/socket.io",
-    // auth como FUNCIÓN que RECIBE Y LLAMA el callback: socket.io-client
-    // hace `this.auth((data) => sendConnectPacket(data))` en cada handshake
-    // (conexión inicial y cada reintento). Antes se pasaba un objeto fijo:
-    // si el token caducaba, TODOS los reintentos fallaban con
-    // "unauthorized" y el signaling de voz/pantalla moría en silencio.
-    // OJO: la función DEBE llamar al cb — si solo devuelve el objeto, el
-    // connect packet nunca se envía y el socket se queda colgado.
+    // auth as a FUNCTION that RECEIVES AND CALLS the callback: socket.io-client
+    // does `this.auth((data) => sendConnectPacket(data))` on every handshake
+    // (initial connection and every retry). Before, a fixed object was passed:
+    // if the token expired, ALL retries failed with "unauthorized" and the
+    // voice/screen-share signaling died silently.
+    // NOTE: the function MUST call the cb — if it only returns the object, the
+    // connect packet is never sent and the socket hangs.
     auth: tokenOverride
       ? { token: tokenOverride }
       : (cb) => cb({ token: getTokens().access }),
@@ -32,7 +32,7 @@ export function connectSocket() {
   if (socket) return socket;
   socket = buildSocket(null);
   socket.on("connect_error", (err) => {
-    // No es fatal: el socket reintenta solo (y el auth fn trae token nuevo).
+    // Not fatal: the socket retries on its own (and the auth fn brings a fresh token).
     console.warn("[socket] connect_error:", err?.message);
   });
   return socket;

@@ -9,16 +9,16 @@ import { hasPermission, PERM } from "./lib/permissions.js";
 const onlineUsers = new Map();
 // socketId -> { userId, voiceChannel }
 const socketMeta = new Map();
-// channelId -> Map(userId -> {mic,cam,screen}) — para que quien se une a un
-// canal vea de inmediato quién tiene cámara/pantalla activas.
+// channelId -> Map(userId -> {mic,cam,screen}) — so whoever joins a channel
+// immediately sees who has camera/screen active.
 const voiceMedia = new Map();
 
-// Pentest #2: control de pertenencia para los eventos de Socket.IO (antes el
-// servidor aceptaba CUALQUIER suscripción/retransmisión de un cliente
-// autenticado: subscribía a canales ajenos y recepcionaba sus mensajes).
-// Canal de servidor → ser miembro del servidor Y tener VIEW_CHANNEL (R2-1:
-// un overwrite con deny oculta el canal también en tiempo real); DM → ser
-// miembro del canal.
+// Pentest #2: membership control for Socket.IO events (before, the server
+// accepted ANY subscription/relay from an authenticated client: it subscribed
+// to other people's channels and received their messages).
+// Server channel → being a member of the server AND having VIEW_CHANNEL
+// (R2-1: a deny overwrite hides the channel in realtime too); DM → being a
+// member of the channel.
 export function canAccessChannel(channelId, userId) {
   const ch = db.prepare("SELECT id, server_id FROM channels WHERE id = ?").get(channelId);
   if (!ch) return false;
@@ -37,12 +37,12 @@ export function canAccessChannel(channelId, userId) {
   return hasPermission(perms, PERM.VIEW_CHANNEL);
 }
 
-// R2-1 (ronda 2): cuando cambian los overwrites de un canal, los sockets que
-// ya estén unidos a la sala `channel:<id>` seguirían recepcionando message:new
-// aunque hubieran perdido VIEW_CHANNEL (la sala se unió cuando TODAVÍA había
-// acceso). Esta función expulsa a todo socket de las salas de canal que ya no
-// pueda ver. Se llama tras PUT/DELETE de overwrites. El coste se acota con un
-// cache por (canal, usuario) para no repetir consultas por socket.
+// R2-1 (round 2): when a channel's overwrites change, sockets already joined
+// to the `channel:<id>` room would keep receiving message:new even if they
+// lost VIEW_CHANNEL (the room was joined while access STILL existed). This
+// function evicts every socket from channel rooms it can no longer see. It's
+// called after PUT/DELETE of overwrites. The cost is bounded with a cache per
+// (channel, user) to avoid repeated queries per socket.
 export function enforceChannelAccess(io) {
   if (!io) return;
   const cache = new Map(); // `${channelId}:${userId}` -> bool
@@ -64,7 +64,7 @@ export function enforceChannelAccess(io) {
   }
 }
 
-// Datos públicos mínimos de un usuario para la UI de voz (nombres reales).
+// Minimal public user data for the voice UI (real names).
 function userInfo(uid) {
   const r = db.prepare("SELECT id, username, avatar_url FROM users WHERE id = ?").get(uid);
   return r
@@ -97,8 +97,8 @@ export function initSocket(httpServer) {
     if (!token) return next(new Error("unauthorized"));
     try {
       const payload = verifyAccessToken(token);
-      // Pentest #9: mismo check de revocación que requireAuth — un socket
-      // conectado tras el logout del usuario queda fuera.
+      // Pentest #9: same revocation check as requireAuth — a socket left
+      // connected after the user's logout gets kicked out.
       const row = db.prepare("SELECT id, token_version FROM users WHERE id = ?").get(payload.sub);
       if (!row) return next(new Error("unauthorized"));
       if ((payload.tv ?? -1) !== (row.token_version ?? 0)) return next(new Error("unauthorized"));
@@ -122,7 +122,7 @@ export function initSocket(httpServer) {
 
     // ---- typing indicators ----
     socket.on("typing", ({ channelId, isTyping }) => {
-      // Pentest #2: solo se retransmite a quien tenga acceso al canal.
+      // Pentest #2: only relayed to users with access to the channel.
       if (!channelId || !canAccessChannel(channelId, userId)) return;
       socket.to(`channel:${channelId}`).emit("typing", {
         channelId,
@@ -133,8 +133,8 @@ export function initSocket(httpServer) {
 
     // ---- channel subscription (rooms) ----
     socket.on("channel:subscribe", (channelIds = []) => {
-      // Pentest #2: antes se unía a cualquier canal por id. Solo se permite
-      // unirse a canales a los que el usuario tiene acceso (miembro).
+      // Pentest #2: any channel by id used to be joinable. Only channels the
+      // user has access to (member) may be joined are allowed now.
       if (!Array.isArray(channelIds)) return;
       for (const id of channelIds) {
         if (canAccessChannel(id, userId)) socket.join(`channel:${id}`);
@@ -148,10 +148,10 @@ export function initSocket(httpServer) {
     // These are emitted server-side via emitToChannel(); nothing to do here.
 
     // ---- presence status change ----
-    // R2-12 (ronda 2): los valores se guardaban SIN validar — cualquier
-    // cadena se colaba en users.status (rompiendo la UI de presence) y
-    // custom_status aceptaba strings arbitrariamente largos. Whitelist de
-    // estados + longitud máx.; los inválidos se ignoran en silencio.
+    // R2-12 (round 2): values were stored WITHOUT validation — any string
+    // slipped into users.status (breaking the presence UI) and custom_status
+    // accepted arbitrarily long strings. Whitelist of statuses + max length;
+    // invalid ones are silently ignored.
     const VALID_PRESENCE = new Set(["online", "idle", "dnd", "invisible", "offline"]);
     socket.on("presence:set", ({ status, customStatus } = {}) => {
       const sets = [];
@@ -164,7 +164,7 @@ export function initSocket(httpServer) {
         sets.push("custom_status=?");
         vals.push(customStatus);
       }
-      if (!sets.length) return; // todo inválido: ignorar sin error
+      if (!sets.length) return; // all invalid: ignore without error
       vals.push(userId);
       db.prepare(`UPDATE users SET ${sets.join(",")} WHERE id=?`).run(...vals);
       const row = db.prepare("SELECT status, custom_status FROM users WHERE id = ?").get(userId);
@@ -173,16 +173,16 @@ export function initSocket(httpServer) {
 
     // ================= VOICE / VIDEO =================
     socket.on("voice:join", ({ channelId }) => {
-      // Pentest #2: validar pertenencia al canal antes de entrar en la sala
-      // de voz (canal inexistente o de otro servidor → sin efecto).
+      // Pentest #2: validate channel membership before entering the voice
+      // room (nonexistent channel or from another server → no effect).
       if (!channelId || !canAccessChannel(channelId, userId)) return;
       const room = `voice:${channelId}`;
-      // U-2 (2026-12-18): cambio de canal de voz — avisar al canal ANTERIOR.
-      // Antes leaveVoice() era silencioso aquí: la gente del canal viejo te
-      // seguía viendo conectado y TU cliente te mantenía en su roster →
-      // aparecías en DOS canales de voz a la vez. El peer-left se emite
-      // estando aún en la sala vieja para que tú también lo recibas y
-      // limpies tu propio roster (ver también el handler voice:leave).
+      // U-2 (2026-12-18): voice channel switch — notify the PREVIOUS channel.
+      // Before, leaveVoice() was silent here: people in the old channel still
+      // saw you connected and YOUR client kept you in its roster → you
+      // appeared in TWO voice channels at once. The peer-left is emitted
+      // while still in the old room so you receive it too and clean your own
+      // roster (see also the voice:leave handler).
       const prevCh = socketMeta.get(socket.id)?.voiceChannel;
       if (prevCh && prevCh !== channelId) {
         voiceMedia.get(prevCh)?.delete(userId);
@@ -193,7 +193,7 @@ export function initSocket(httpServer) {
       socket.join(room);
       socketMeta.get(socket.id).voiceChannel = channelId;
 
-      // tell existing members someone joined (con nombre real para la UI)
+      // tell existing members someone joined (with real name for the UI)
       socket.to(room).emit("voice:peer-joined", { userId, channelId, user: userInfo(userId) });
       // tell the joiner who is already here (they will initiate offers)
       const existing = new Set();
@@ -203,16 +203,16 @@ export function initSocket(httpServer) {
         }
       }
       socket.emit("voice:peers", { channelId, peers: Array.from(existing).map(userInfo) });
-      // broadcast current voice state (nombres + media: cámara/pantalla activas)
+      // broadcast current voice state (names + media: active camera/screen)
       io.to(room).emit("voice:state", { channelId, states: getVoiceStates(io, room) });
     });
 
     socket.on("voice:leave", ({ channelId }) => {
-      // U-2 (2026-12-18): el canal autoritativo es el que tiene el servidor
-      // (el que manda el cliente podría estar desfasado). El peer-left se
-      // emite ANTES de salir de la sala para que tú también lo recibas: sin
-      // él, tu cliente te mantenía en el roster de ese canal y seguías
-      // apareciendo en la sidebar en un canal al que ya no estabas conectado.
+      // U-2 (2026-12-18): the authoritative channel is the one the server
+      // has (the one the client sends could be stale). The peer-left is
+      // emitted BEFORE leaving the room so you receive it too: without it,
+      // your client kept you in that channel's roster and you kept
+      // appearing in the sidebar in a channel you were no longer connected to.
       const prevCh = socketMeta.get(socket.id)?.voiceChannel || channelId;
       if (prevCh) {
         voiceMedia.get(prevCh)?.delete(userId);
@@ -223,9 +223,9 @@ export function initSocket(httpServer) {
 
     // WebRTC signaling relay (offer/answer/ice) targeted to a specific user
     socket.on("voice:signal", ({ to, data }) => {
-      // Pentest #2: solo retransmitir señales entre usuarios que estén en el
-      // MISMO canal de voz ahora mismo (antes cualquier socket autenticado
-      // podía inyectar offers/answers/ICE a cualquier usuario).
+      // Pentest #2: only relay signals between users who are in the SAME
+      // voice channel right now (before, any authenticated socket could
+      // inject offers/answers/ICE to any user).
       const myVoice = socketMeta.get(socket.id)?.voiceChannel;
       if (to == null || !myVoice) return;
       const theirVoice = Array.from(socketMeta.values()).some(
@@ -304,9 +304,9 @@ export function emitToChannel(io, channelId, event, payload) {
   io.to(`channel:${channelId}`).emit(event, payload);
 }
 
-// Fuerza la desconexión de todos los sockets de un usuario (al eliminar la
-// cuenta). El handler "disconnect" se encarga del cleanup: salida de canales
-// de voz (voice:peer-left a los demás), borrado de presence y broadcast.
+// Forces disconnection of all of a user's sockets (when the account is
+// deleted). The "disconnect" handler takes care of cleanup: leaving voice
+// channels (voice:peer-left to the others), presence removal and broadcast.
 export function disconnectUserSockets(io, userId) {
   if (!io) return;
   for (const [sid, meta] of socketMeta) {

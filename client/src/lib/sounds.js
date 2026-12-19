@@ -1,11 +1,11 @@
-// U-1 (tareas usuario 2026-12-17): efectos de sonido estilo Discord,
-// generados localmente con WebAudio (sin archivos ni dependencias externas).
-// Se activan/desactivan desde Configuración → Notificaciones (clave
-// localStorage "disclone:ui:sounds"; por defecto ACTIVADOS).
+// U-1 (user tasks 2026-12-17): Discord-style sound effects generated
+// locally with WebAudio (no files or external dependencies).
+// Toggled on/off from Settings → Notifications (localStorage key
+// "disclone:ui:sounds"; ON by default).
 
 const SOUND_KEY = "disclone:ui:sounds";
 
-let ctx = null; // AudioContext perezoso (se crea/retoma tras un gesto del usuario)
+let ctx = null; // Lazy AudioContext (created/resumed after a user gesture)
 
 export function soundsEnabled() {
   try {
@@ -31,8 +31,8 @@ function audioCtx() {
   return ctx;
 }
 
-// Una "nota": oscilador con envolución suave (attack/decay) para que suene
-// a campanilla y no a pitido duro.
+// A "note": oscillator with a smooth envelope (attack/decay) so it sounds
+// like a chime and not a harsh beep.
 function tone(ac, { freq, start, dur = 0.12, type = "sine", gain = 0.12 }) {
   const t0 = ac.currentTime + start;
   const osc = ac.createOscillator();
@@ -47,37 +47,37 @@ function tone(ac, { freq, start, dur = 0.12, type = "sine", gain = 0.12 }) {
   osc.stop(t0 + dur + 0.05);
 }
 
-// Reproduce un efecto por nombre. Silencioso si están desactivados o si el
-// navegador bloquea el audio (autoplay policy): nunca lanza.
+// Plays a sound effect by name. Silent if disabled or if the browser blocks
+// audio (autoplay policy): never throws.
 export function playSound(name) {
   if (!soundsEnabled()) return;
   try {
     const ac = audioCtx();
     if (!ac) return;
     switch (name) {
-      // Mensaje propio enviado: "pop" corto y grave.
+      // Own message sent: short, low "pop".
       case "send":
         tone(ac, { freq: 520, start: 0, dur: 0.07, gain: 0.07 });
         tone(ac, { freq: 390, start: 0.05, dur: 0.07, gain: 0.06 });
         break;
-      // Mensaje recibido de otro: doble campanilla ascendente.
+      // Message received from someone else: ascending double chime.
       case "receive":
         tone(ac, { freq: 660, start: 0, dur: 0.1 });
         tone(ac, { freq: 880, start: 0.09, dur: 0.12 });
         break;
-      // Mención (@usuario): tripleton más agudo y persistente.
+      // Mention (@user): higher-pitched, longer-lasting triplet.
       case "mention":
         tone(ac, { freq: 880, start: 0, dur: 0.09 });
         tone(ac, { freq: 1100, start: 0.08, dur: 0.09 });
         tone(ac, { freq: 1320, start: 0.16, dur: 0.16 });
         break;
-      // Alguien se une al canal de voz: acorde ascendente.
+      // Someone joins the voice channel: ascending chord.
       case "join":
         tone(ac, { freq: 440, start: 0, dur: 0.1, type: "triangle" });
         tone(ac, { freq: 550, start: 0.09, dur: 0.1, type: "triangle" });
         tone(ac, { freq: 660, start: 0.18, dur: 0.14, type: "triangle" });
         break;
-      // Alguien sale del canal de voz: descendente.
+      // Someone leaves the voice channel: descending.
       case "leave":
         tone(ac, { freq: 660, start: 0, dur: 0.1, type: "triangle" });
         tone(ac, { freq: 440, start: 0.09, dur: 0.14, type: "triangle" });
@@ -86,6 +86,6 @@ export function playSound(name) {
         break;
     }
   } catch {
-    /* autoplay bloqueado o WebAudio no disponible: silencio */
+    /* autoplay blocked or WebAudio unavailable: silence */
   }
 }

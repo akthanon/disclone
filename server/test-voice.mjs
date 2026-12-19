@@ -1,5 +1,5 @@
-// Smoke test del signalling de voz: verifica que voice:peers / peer-joined /
-// state llevan el usuario con nombre REAL (fix de "Usuario 43").
+// Voice signalling smoke test: verifies that voice:peers / peer-joined /
+// state carry the user with a REAL name (fix for "Usuario 43").
 import { io } from "socket.io-client";
 
 const BASE = "https://localhost:4000";
@@ -33,19 +33,19 @@ const connect = (token) => io(BASE, { path: "/socket.io", auth: { token }, trans
   const sb = connect(b.accessToken);
   await wait(300);
 
-  // eventos que recibirá A (ya en el canal) cuando B entre
+  // events A will receive (already in the channel) when B joins
   const seen = { peerJoined: null, peers: null, state: null, media: null };
   sa.on("voice:peer-joined", (p) => { if (!seen.peerJoined) seen.peerJoined = p; });
   sa.on("voice:media-state", (p) => { if (!seen.media) seen.media = p; });
-  // eventos que recibirá B al entrar (A ya estaba)
+  // events B will receive on entering (A was already there)
   const seenB = { peers: null, state: null };
   sb.on("voice:peers", (p) => { if (!seenB.peers) seenB.peers = p; });
   sb.on("voice:state", (p) => { if (!seenB.state) seenB.state = p; });
 
-  // A entra primero
+  // A enters first
   sa.emit("voice:join", { channelId: voiceCh.id });
   await wait(300);
-  // B entra después → A recibe voice:peer-joined; B recibe voice:peers/state
+  // B joins after → A receives voice:peer-joined; B receives voice:peers/state
   sb.emit("voice:join", { channelId: voiceCh.id });
   await wait(500);
 
@@ -60,7 +60,7 @@ const connect = (token) => io(BASE, { path: "/socket.io", auth: { token }, trans
     if (st?.user?.username === `vc_a_${ts}`) ok("voice:state trae nombre por participante");
     else bad("voice:state", new Error(JSON.stringify(seenB.state)));
 
-    // media-state: B anuncia cámara encendida → A lo recibe
+    // media-state: B announces camera turned on → A receives it
     sb.emit("voice:media-state", { channelId: voiceCh.id, media: { mic: true, cam: true, screen: false } });
     await wait(300);
     if (seen.media?.userId === b.user.id && seen.media?.media?.cam === true) ok("voice:media-state relay OK");

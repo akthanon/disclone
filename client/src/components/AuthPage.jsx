@@ -40,8 +40,8 @@ export default function AuthPage() {
         </div>
 
         <form onSubmit={handleSubmit}>
-          {/* A1 (QA 2026-12-18): labels asociadas programáticamente al input
-              (htmlFor/id) — antes eran puramente visuales. */}
+          {/* A1 (QA 2026-12-18): labels programmatically associated with the input
+              (htmlFor/id) — before they were purely visual. */}
           <label htmlFor="auth-email">{t("Email")}</label>
           <input
             id="auth-email"
@@ -78,7 +78,7 @@ export default function AuthPage() {
             autoComplete={mode === "login" ? "current-password" : "new-password"}
           />
 
-          {/* A3: el error se anuncia a lectores de pantalla. */}
+          {/* A3: the error is announced to screen readers. */}
           {error && <div className="auth-error" role="alert">{error}</div>}
 
           <button className="btn-primary" type="submit" disabled={loading}>

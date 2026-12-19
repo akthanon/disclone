@@ -4,9 +4,9 @@ import { statusClass } from "./common.jsx";
 import api from "../lib/api.js";
 import useT from "../lib/useT.js";
 
-// Bits de permiso (deben coincidir con server/lib/permissions.js PERM):
-//   KICK = 1n << 11n, BAN = 1n << 12n. El owner recibe ADMINISTRATOR_ALL
-//   (todos los bits), así que basta comprobar el bit concreto.
+// Permission bits (must match server/lib/permissions.js PERM):
+//   KICK = 1n << 11n, BAN = 1n << 12n. The owner receives ADMINISTRATOR_ALL
+//   (all bits), so checking the specific bit is enough.
 const PERM_KICK = 1n << 11n;
 const PERM_BAN = 1n << 12n;
 
@@ -39,7 +39,7 @@ export default function MemberList({ className = "" }) {
   const canKick = hasPerm(perms, PERM_KICK);
   const canBan = hasPerm(perms, PERM_BAN);
 
-  // Moderación (R2-9): expulsar / banear. No aplicable al owner ni a uno mismo.
+  // Moderation (R2-9): kick / ban. Not applicable to the owner or to yourself.
   const doKick = async (m) => {
     const u = m.user || {};
     if (!window.confirm(t("kickConfirm", { name: m.nickname || u.username || t("este usuario") }))) return;
@@ -83,8 +83,8 @@ export default function MemberList({ className = "" }) {
   };
 
   return (
-    // A2 (QA 2026-12-18): landmark <aside> (lista de miembros = región
-    // complementaria del main).
+    // A2 (QA 2026-12-18): <aside> landmark (member list = complementary
+    // region of the main).
     <aside className={`member-list ${className}`.trim()} aria-label={t("navMembersAria")}>
       {online.length > 0 && (
         <>
@@ -116,7 +116,7 @@ function MemberRow({ member, onProfile, onDm, online, canModerate, canKick, canB
       onClick={onProfile}
       onDoubleClick={onDm}
       onKeyDown={(e) => {
-        // R3-7 (ronda 3): las filas de miembros eran <div> no focusables.
+        // R3-7 (round 3): member rows were non-focusable <div>s.
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onProfile();
@@ -128,10 +128,10 @@ function MemberRow({ member, onProfile, onDm, online, canModerate, canKick, canB
     >
       <div className="avatar">
         {u.avatarUrl ? <img src={u.avatarUrl} alt="" /> : (u.username || "?")[0].toUpperCase()}
-        {/* R3-2 (ronda 3): una sola fuente de verdad — el punto se deriva de
-            la presencia EN VIVO (onlineUsers). Antes se mezclaba con
-            users.status de la DB y un miembro agrupado en "Desconectados"
-            podía mostrar punto verde (estado obsoleto de la DB). */}
+        {/* R3-2 (round 3): a single source of truth — the dot is derived from
+            LIVE presence (onlineUsers). Before it was mixed with
+            users.status from the DB and a member grouped under "Desconectados"
+            could show a green dot (stale DB status). */}
         <span className={`status-dot ${statusClass(online ? u.status || "online" : "offline")}`} />
       </div>
       <div className="m-info">

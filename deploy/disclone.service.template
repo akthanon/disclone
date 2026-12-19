@@ -1,16 +1,16 @@
-# Disclone — servicio de USUARIO de systemd (plantilla).
-# La rellena install.sh con rutas y binario absolutos y lo instala en
-# ~/.config/systemd/user/disclone.service.
+# Disclone — user-level systemd service (template).
+# install.sh fills it with absolute paths and the node binary, and installs it
+# at ~/.config/systemd/user/disclone.service.
 #
-# Ventajas de ser servicio de USUARIO (no de sistema):
-#   · no requiere root para instalarlo ni para gestionarlo,
-#   · el puerto 4000 (>1024) no necesita privilegios,
-#   · con `loginctl enable-linger` sobrevive a reinicios sin sesión iniciada.
+# Why a USER service (not a system one):
+#   · no root needed to install or manage it,
+#   · port 4000 (>1024) requires no privileges,
+#   · with `loginctl enable-linger` it survives reboots without a login session.
 [Unit]
-Description=Disclone — clon de Discord (web + API + voz/videollamadas)
-Documentation=file://@REPO_DIR@/GUIA-INSTALACION.md
-# Sin dependencias de red: la app usa SQLite local y Restart=always reintenta
-# cualquier arranque prematuro.
+Description=Disclone — Discord clone (web + API + voice/video calls)
+Documentation=file://@REPO_DIR@/INSTALL.md
+# No network dependencies: the app uses local SQLite and Restart=always retries
+# any premature start.
 
 [Service]
 Type=simple
@@ -18,10 +18,10 @@ WorkingDirectory=@REPO_DIR@/server
 ExecStart=@NODE_BIN@ index.js
 Restart=always
 RestartSec=3
-# La aplicación carga su configuración (secretos, puerto, TLS) desde
-# server/.env mediante dotenv — no hace falta EnvironmentFile aquí.
+# The application loads its configuration (secrets, port, TLS) from
+# server/.env via dotenv — no EnvironmentFile needed here.
 Environment=NODE_ENV=production
-# Endurecimiento básico del proceso:
+# Basic process hardening:
 NoNewPrivileges=true
 PrivateTmp=true
 

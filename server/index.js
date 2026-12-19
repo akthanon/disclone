@@ -36,16 +36,16 @@ const server = config.tls.enabled
   : http.createServer(app);
 
 // ---------- Security ----------
-// Pentest #6: se ELIMINÓ `app.set("trust proxy", 1)`. El servidor escucha
-// directamente (sin proxy inverso delante), y trusting el primer hop permitía
-// spoofear X-Forwarded-For para esquivar los rate limits por IP (cada
-// petición con una IP distinta). Sin trust proxy, req.ip es la IP TCP real.
+// Pentest #6: `app.set("trust proxy", 1)` was REMOVED. The server listens
+// directly (no reverse proxy in front), and trusting the first hop allowed
+// spoofing X-Forwarded-For to dodge per-IP rate limits (each request with a
+// different IP). Without trust proxy, req.ip is the real TCP IP.
 app.disable("x-powered-by");
 app.use(
   helmet({
-    // CSP endurecida: la SPA servida same-origin no necesita inline scripts.
-    // style-src 'unsafe-inline' porque React aplica estilos inline (style={{}}).
-    // connect-src 'self' cubre el socket.io same-origin (wss) y las fetch API.
+    // Hardened CSP: the same-origin served SPA needs no inline scripts.
+    // style-src 'unsafe-inline' because React applies inline styles (style={{}}).
+    // connect-src 'self' covers the same-origin socket.io (wss) and API fetches.
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
@@ -66,11 +66,11 @@ app.use(
   })
 );
 
-// Allowlist de orígenes en vez de `origin: true` (reflejar cualquier Origin
-// con credentials era demasiado permisivo). Se permiten: same-origin (sin
-// header Origin), el CLIENT_ORIGIN configurado, localhost/127.0.0.1 en
-// cualquier puerto (dev de Vite) e IPs privadas de la LAN (10.x, 192.168.x,
-// 172.16-31.x) — así la app sigue funcionando desde otros dispositivos.
+// Origin allowlist instead of `origin: true` (reflecting any Origin with
+// credentials was too permissive). Allowed: same-origin (no Origin header),
+// the configured CLIENT_ORIGIN, localhost/127.0.0.1 on any port (Vite dev)
+// and LAN private IPs (10.x, 192.168.x, 172.16-31.x) — so the app keeps
+// working from other devices.
 const PRIVATE_HOST_RE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
 function corsOriginAllowed(origin) {
   if (!origin) return true; // same-origin / curl / apps nativas
@@ -103,20 +103,20 @@ const authLimiter = rateLimit({
   limit: 50,
   standardHeaders: true,
   legacyHeaders: false,
-  // Clave por (IP + email objetivo) en vez de solo IP:
-  // - La proteción anti-fuerza-bruta POR CUENTA se mantiene intacta: 50
-  //   intentos/15min contra un mismo email desde una misma IP (con bcrypt
-  //   coste-12 eso ya son >10s de CPU por intento; 50 intentos agotan el
-  //   objetivo antes de ser prácticos).
-  // - Evita que un NAT compartido (muchos usuarios legítimos tras una IP) o
-  //   la propia suite de pruebas (emails únicos por ejecución) agoten el
-  //   bucket global y bloqueen registros/logins ajenos.
+  // Keyed by (IP + target email) instead of IP only:
+  // - Per-ACCOUNT brute-force protection stays intact: 50 attempts/15min
+  //   against the same email from the same IP (with bcrypt cost-12 that's
+  //   already >10s of CPU per attempt; 50 attempts exhaust the target
+  //   before being practical).
+  // - Prevents a shared NAT (many legitimate users behind one IP) or the
+  //   test suite itself (unique emails per run) from exhausting the global
+  //   bucket and blocking other people's registrations/logins.
   keyGenerator: (req) => `${req.ip}:${String(req.body?.email || "").toLowerCase()}`,
   message: { error: "Demasiados intentos, intenta más tarde" },
 });
 
-// Límite generoso global para la API (flood protection sin molestar al uso
-// normal ni a las pruebas E2E).
+// Generous global limit for the API (flood protection without disturbing
+// normal use or the E2E tests).
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 600,
@@ -125,7 +125,7 @@ const apiLimiter = rateLimit({
   message: { error: "Demasiadas peticiones, espera un momento" },
 });
 
-// Límite para endpoints que aceptan uploads (multipart): evita spam de disco.
+// Limit for endpoints accepting uploads (multipart): avoids disk spam.
 const uploadLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
@@ -147,15 +147,15 @@ app.use(
 app.get("/api/health", (req, res) => res.json({ ok: true, ts: Date.now() }));
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/users", apiLimiter, userRoutes);
-// Upload de avatar: rate-limit propio + traducción de errores multer a 400.
-// B4 (QA 2026-12-18): el avatar tiene límite de 5 MB → su error debe decirlo.
+// Avatar upload: own rate-limit + translating multer errors to 400.
+// B4 (QA 2026-12-18): the avatar has a 5 MB limit → its error must say so.
 app.use("/api/users/me/avatar", uploadLimiter, makeAvatarRouter(uploadAvatar, multerErrorHandlerFor("5 MB")));
 app.use("/api/servers", apiLimiter, serverRoutes);
 app.use("/api/channels", apiLimiter, channelRoutes);
 app.use("/api/friends", apiLimiter, friendRoutes);
-// R2-13: revocación de invites (DELETE /api/invites/:code).
+// R2-13: invite revocation (DELETE /api/invites/:code).
 app.use("/api/invites", apiLimiter, inviteRoutes);
-// Mensajes: el POST multipart (con adjuntos) lleva su propio rate-limit.
+// Messages: the multipart POST (with attachments) carries its own rate-limit.
 app.use("/api", apiLimiter, messageRoutes);
 
 // ---------- Static client SPA (production) ----------
@@ -164,8 +164,8 @@ app.use("/api", apiLimiter, messageRoutes);
 if (fs.existsSync(path.join(config.clientDist, "index.html"))) {
   app.use(express.static(config.clientDist, { index: false }));
   app.get(/^(?!\/api|\/uploads|\/socket\.io).*/, (req, res) => {
-    // El shell (index.html) nunca se cachea: garantiza que tras un rebuild
-    // el navegador pida el bundle JS/CSS nuevo (nombres con hash).
+    // The shell (index.html) is never cached: guarantees that after a
+    // rebuild the browser fetches the new hashed JS/CSS bundle.
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(config.clientDist, "index.html"));
   });
@@ -173,14 +173,14 @@ if (fs.existsSync(path.join(config.clientDist, "index.html"))) {
 
 // 404 + error handlers
 app.use((req, res) => res.status(404).json({ error: "No encontrado" }));
-// Traduce errores de multer (tipo/tamaño) y errores con status 400 a 400.
-// Registrado como error-handler (4 args): solo se invoca cuando algo hace
-// next(err), saltándose el middleware normal.
+// Translates multer errors (type/size) and errors with status 400 to 400.
+// Registered as an error handler (4 args): only invoked when something calls
+// next(err), skipping the normal middleware.
 app.use(multerErrorHandler);
 app.use((err, req, res, next) => {
   console.error(err);
   const status = err.status || err.statusCode || 500;
-  // No filtrar internals de 5xx al cliente (pentesting: stack traces, rutas).
+  // Don't leak 5xx internals to the client (pentesting: stack traces, routes).
   if (status >= 500) return res.status(500).json({ error: "Error del servidor" });
   res.status(status).json({ error: err.message || "Error" });
 });
@@ -191,8 +191,8 @@ async function main() {
   const io = initSocket(server);
   app.set("io", io);
 
-  // R2-ítem8: migrar el histórico cifrado con la clave global legacy a la
-  // clave por canal (idempotente: los ya migrados se detectan y se saltan).
+  // R2-item8: migrate history encrypted with the legacy global key to the
+  // per-channel key (idempotent: already-migrated ones are detected and skipped).
   try {
     const n = migrateLegacyMessages();
     if (n > 0) console.log(`🔁 Migración legacy: ${n} mensaje(s) re-cifrados con clave por canal`);
@@ -200,8 +200,8 @@ async function main() {
     console.error("Migración legacy falló (no bloquea el arranque):", e.message);
   }
 
-  // R2-7: purga periódica de archivos huérfanos en /uploads (arranque + cada
-  // 6h). Solo borra archivos con más de 1 hora (nunca uploads en vuelo).
+  // R2-7: periodic purge of orphan files in /uploads (on boot + every 6h).
+  // Only deletes files older than 1 hour (never in-flight uploads).
   const purge = () => {
     try {
       const n = purgeOrphanUploads();
@@ -213,12 +213,12 @@ async function main() {
   purge();
   setInterval(purge, 6 * 60 * 60 * 1000).unref();
 
-  // R3-2 (ronda 3): reconciliación de presencia AL ARRANCAR. En este punto
-  // no hay ningún socket conectado (onlineUsers está vacío), pero
-  // users.status puede quedar 'online'/'idle'/'dnd' de la ejecución anterior:
-  // la UI mostraba a todo el mundo con puntito verde aunque no hubiese nadie
-  // dentro. Se fuerza 'offline' en el arranque; cada usuario recupera su
-  // estado real al conectar (socket.js: connection → status='online').
+  // R3-2 (round 3): presence reconciliation AT BOOT. At this point no
+  // socket is connected (onlineUsers is empty), but users.status can stay
+  // 'online'/'idle'/'dnd' from the previous run: the UI showed everyone
+  // with a green dot even though nobody was inside. 'offline' is forced on
+  // boot; each user recovers their real status on connect
+  // (socket.js: connection → status='online').
   try {
     const r = db.prepare("UPDATE users SET status='offline' WHERE status != 'offline'").run();
     if (r.changes > 0) console.log(`🌙 Presencia: ${r.changes} usuario(s) marcados offline al arrancar`);

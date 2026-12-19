@@ -86,9 +86,9 @@ async function req(path, { method = "GET", token, body } = {}) {
     const rf = await req("/auth/refresh", { method: "POST", body: { refreshToken: a.data.refreshToken } });
     if (rf.data.accessToken) ok("refresh emite nuevo access token");
 
-    // Carrera entre pestañas: dos refresh SIMULTÁNEOS con el mismo token
-    // deben ambos tener éxito gracias a la ventana de gracia (antes el
-    // perdedor recibía 401 y la app se rompía).
+    // Race between tabs: two SIMULTANEOUS refreshes with the same token
+    // must both succeed thanks to the grace window (before, the loser
+    // got a 401 and the app broke).
     const [r1, r2] = await Promise.all([
       req("/auth/refresh", { method: "POST", body: { refreshToken: rf.data.refreshToken } }),
       req("/auth/refresh", { method: "POST", body: { refreshToken: rf.data.refreshToken } }),
@@ -96,14 +96,14 @@ async function req(path, { method = "GET", token, body } = {}) {
     if (r1.data.accessToken && r2.data.accessToken) ok("refresh simultáneo permitido (gracia 60s)");
     else bad("refresh simultáneo", new Error(`statuses ${r1.status}/${r2.status}`));
 
-    // Invite case-insensitive (el usuario teclea mayúsculas/minúsculas a su aire)
+    // Invite case-insensitive (the user types upper/lowercase as they please)
     const inv2 = await req(`/servers/${srvId}/invite`, { method: "POST", token: aTok });
     const j2 = await req(`/servers/join/${inv2.data.code.toUpperCase()}`, { method: "POST", token: bTok });
     if (j2.status === 200 || j2.data.server) ok("join por invite case-insensitive");
     else bad("invite case", new Error("status " + j2.status + " " + JSON.stringify(j2.data).slice(0, 100)));
 
     // ==================================================================
-    // TAREA 3 — CRUD de canales de texto/voz como Discord
+    // TASK 3 — Text/voice channel CRUD like Discord
     // ==================================================================
     console.log("— CRUD de canales —");
     const chNew = await req(`/channels/server/${srvId}`, { method: "POST", token: aTok, body: { name: "  Canal ¡Nuevo! Test  ", type: "text" } });
@@ -115,13 +115,13 @@ async function req(path, { method = "GET", token, body } = {}) {
     const chBad = await req(`/channels/server/${srvId}`, { method: "POST", token: aTok, body: { name: "!!!", type: "text" } });
     if (chBad.status === 400) ok("nombre inválido (solo símbolos) → 400");
     else bad("nombre inválido", new Error("esperaba 400, recibió " + chBad.status));
-    // Miembro normal SIN MANAGE_CHANNELS → 403 en crear/renombrar/borrar
+    // Normal member WITHOUT MANAGE_CHANNELS → 403 on create/rename/delete
     const bCreate = await req(`/channels/server/${srvId}`, { method: "POST", token: bTok, body: { name: "no-mio", type: "text" } });
     const bRename = await req(`/channels/${chNew.data.channel.id}`, { method: "PATCH", token: bTok, body: { name: "hack" } });
     const bDelete = await req(`/channels/${chNew.data.channel.id}`, { method: "DELETE", token: bTok });
     if (bCreate.status === 403 && bRename.status === 403 && bDelete.status === 403) ok("miembro normal recibe 403 (crear/renombrar/borrar)");
     else bad("permisos canales", new Error(`statuses ${bCreate.status}/${bRename.status}/${bDelete.status}`));
-    // El owner sí puede renombrar y borrar
+    // The owner CAN rename and delete
     const ren = await req(`/channels/${chNew.data.channel.id}`, { method: "PATCH", token: aTok, body: { name: "renombrado ok" } });
     if (ren.status === 200 && ren.data.channel.name === "renombrado-ok") ok("renombrar canal (owner)");
     else bad("renombrar canal", new Error("status " + ren.status + " " + JSON.stringify(ren.data.channel?.name)));
@@ -134,7 +134,7 @@ async function req(path, { method = "GET", token, body } = {}) {
     else bad("borrar 404", new Error("esperaba 404, recibió " + del404.status));
 
     // ==================================================================
-    // TAREA 2 — Whitelist de adjuntos (anti-XSS almacenado) + multi-archivo
+    // TASK 2 — Attachment whitelist (stored-XSS prevention) + multi-file
     // ==================================================================
     console.log("— Adjuntos: whitelist y envío múltiple —");
     async function reqForm(path, { token, fields = {}, files = [] }) {
@@ -170,7 +170,7 @@ async function req(path, { method = "GET", token, body } = {}) {
     else bad("vacio", new Error("esperaba 400, recibió " + vacioRes.status));
 
     // ==================================================================
-    // TAREA 4 — Eliminación de cuenta (contraseña + cascada + heredero)
+    // TASK 4 — Account deletion (password + cascade + heir)
     // ==================================================================
     console.log("— Eliminar cuenta —");
     const { DatabaseSync } = await import("node:sqlite");
@@ -181,24 +181,24 @@ async function req(path, { method = "GET", token, body } = {}) {
     const xId = x.data.user.id, yId = y.data.user.id;
     const xSrv = await req("/servers", { method: "POST", token: x.data.accessToken, body: { name: `SrvX${ts}` } });
     const xSrvId = xSrv.data.server.id;
-    // R4 (#4 IDOR): y AÚN no es miembro → detalle y lista de miembros → 403.
+    // R4 (#4 IDOR): y is NOT yet a member → detail and member list → 403.
     const yPeek = await req(`/servers/${xSrvId}`, { token: y.data.accessToken });
     const yPeekM = await req(`/servers/${xSrvId}/members`, { token: y.data.accessToken });
     if (yPeek.status === 403 && yPeekM.status === 403) ok("R4(#4): no-miembro recibe 403 en GET /servers/:id y /members");
     else bad("R4 IDOR", new Error(`statuses ${yPeek.status}/${yPeekM.status}`));
     const invX = await req(`/servers/${xSrvId}/invite`, { method: "POST", token: x.data.accessToken });
     await req(`/servers/join/${invX.data.code}`, { method: "POST", token: y.data.accessToken });
-    // ya miembro → ahora sí ve el detalle (flujo invite-join del cliente)
+    // already a member → now they DO see the detail (client's invite-join flow)
     const chX = (await req(`/servers/${xSrvId}`, { token: y.data.accessToken })).data.channels.find((c) => c.type === "text");
     await req(`/channels/${chX.id}/messages`, { method: "POST", token: x.data.accessToken, body: { content: "adiós mundo" } });
-    // sin token → 401
+    // no token → 401
     const dNoAuth = await fetch(BASE + "/users/me", { method: "DELETE" });
     if (dNoAuth.status === 401) ok("DELETE /users/me sin token → 401");
     else bad("delete sin token", new Error("recibió " + dNoAuth.status));
-    // sin contraseña → 400 ; contraseña incorrecta → 403
+    // no password → 400 ; wrong password → 403
     const d0 = await req("/users/me", { method: "DELETE", token: x.data.accessToken, body: {} });
-    // deleteLimiter: 10 intentos/15min por IP. Si el test corre varias veces
-    // seguidas, el límite puede estar agotado → se salta el flujo (no es fallo).
+    // deleteLimiter: 10 attempts/15min per IP. If the test runs several times
+    // in a row, the limit may be exhausted → the flow is skipped (not a failure).
     let limited = d0.status === 429;
     if (limited) {
       console.log("  ⚠️ deleteLimiter activo (ejecuciones repetidas < 15 min): flujo de borrado omitido");
@@ -208,14 +208,14 @@ async function req(path, { method = "GET", token, body } = {}) {
     else if (limited) ok("rate-limit de DELETE /users/me activo (429)");
     else bad("delete contraseña", new Error(`statuses ${d0.status}/${d1.status}`));
     if (!limited) {
-    // correcta → 200 y cascada completa. R2-9: el servidor de x se
-    // TRANSFIERE explícitamente a yesenia (sin transfer explícita el
-    // servidor propio se ELIMINA, ya sin heir automático en silencio).
+    // correct → 200 and full cascade. R2-9: x's server is
+    // EXPLICITLY TRANSFERRED to yesenia (without an explicit transfer the
+    // own server is DELETED, no more silent automatic heir).
     const d2 = await req("/users/me", { method: "DELETE", token: x.data.accessToken, body: { password: "password123", transfers: { servers: { [String(xSrvId)]: yId } } } });
     if (d2.status === 429) {
-      // El límite (10/15min) se agotó A MITAD del flujo: 3+ ejecuciones de la
-      // suite en <15 min consumen 4 DELETE cada una. Se omiten las assertions
-      // que dependen del borrado real (no es un fallo del producto).
+      // The limit (10/15min) was exhausted MID-FLOW: 3+ runs of the suite
+      // in <15 min consume 4 DELETEs each. The assertions that depend on
+      // the real deletion are skipped (not a product failure).
       limited = true;
       console.log("  ⚠️ deleteLimiter agotado a mitad del flujo: assertions de cascada omitidas");
       ok("rate-limit de DELETE /users/me activo (429 a mitad del flujo)");
@@ -223,11 +223,11 @@ async function req(path, { method = "GET", token, body } = {}) {
     if (!limited) {
     if (d2.status === 200 && d2.data.ok) ok("eliminar cuenta con contraseña correcta");
     else bad("delete ok", new Error("status " + d2.status + " " + JSON.stringify(d2.data).slice(0, 100)));
-    // no puede volver a iniciar sesión
+    // cannot log in again
     const lg = await req("/auth/login", { method: "POST", body: { email: x.data.user.email, password: "password123" } });
     if (lg.status >= 400) ok("usuario eliminado no puede iniciar sesión");
     else bad("login tras borrar", new Error("status " + lg.status));
-    // cascada SQL: sin filas huérfanas suyas
+    // SQL cascade: no orphan rows of theirs
     const orphans = [
       ["server_members", sql.prepare("SELECT COUNT(*) c FROM server_members WHERE user_id = ?").get(xId).c],
       ["refresh_tokens(user)", sql.prepare("SELECT COUNT(*) c FROM refresh_tokens WHERE user_id = ?").get(xId).c],
@@ -237,9 +237,9 @@ async function req(path, { method = "GET", token, body } = {}) {
     ];
     if (orphans.every(([, c]) => c === 0)) ok("cascada SQL: 0 filas huérfanas (members/tokens/DMs/reacciones/invites)");
     else bad("cascada SQL", new Error(JSON.stringify(orphans)));
-    // sus mensajes SE BORRAN (diseño: "borra tus mensajes"), el canal
-    // sobrevive y el servidor queda en yesenia por la transferencia
-    // EXPLÍCITA del body (R2-9: sin transfer, se habría borrado)
+    // their messages ARE DELETED (design: "deletes your messages"), the
+    // channel survives and the server stays with yesenia thanks to the
+    // EXPLICIT transfer in the body (R2-9: without transfer it would be deleted)
     const ySees = await req(`/servers/${xSrvId}`, { token: y.data.accessToken });
     await req(`/channels/${chX.id}/messages`, { method: "POST", token: y.data.accessToken, body: { content: "yo sigo aquí" } });
     const msgList = await req(`/channels/${chX.id}/messages`, { token: y.data.accessToken });
@@ -248,8 +248,8 @@ async function req(path, { method = "GET", token, body } = {}) {
     if (ySees.data.server?.ownerId === yId && !msgX && msgY?.authorId === yId)
       ok("servidor transferido + mensajes del borrado desaparecen + canal sobrevive");
     else bad("transferencia", new Error("owner=" + ySees.data.server?.ownerId + " (esperado " + yId + ") msgX=" + JSON.stringify(msgX?.content) + " msgY=" + JSON.stringify(msgY?.authorId)));
-    // servidor propio SIN transfer explícita → se ELIMINA (R2-9: ya no hay
-    // heir automático en silencio; zaki no pasa transfers en el borrado)
+    // own server WITHOUT explicit transfer → DELETED (R2-9: no more
+    // silent automatic heir; zaki passes no transfers on deletion)
     const z = await req("/auth/register", { method: "POST", body: mk("zaki") });
     const zSrv = await req("/servers", { method: "POST", token: z.data.accessToken, body: { name: `SrvZ${ts}` } });
     const zSrvId = zSrv.data.server.id;
@@ -260,12 +260,12 @@ async function req(path, { method = "GET", token, body } = {}) {
       ok("rate-limit de DELETE /users/me activo (429 en zaki)");
     } else if (dz.status === 200 && !srvGone) ok("servidor huérfano (sin herederos) se elimina en cascada");
     else bad("servidor huérfano", new Error("delete=" + dz.status + " srv=" + JSON.stringify(srvGone)));
-    } // fin if (!limited) interno (d2 no 429)
-    } // fin if (!limited)
+    } // end of inner if (!limited) (d2 not 429)
+    } // end of if (!limited)
     sql.close();
 
     // ==================================================================
-    // TAREA 5 — Seguridad: cabeceras, CORS allowlist, 401, sin fugas
+    // TASK 5 — Security: headers, CORS allowlist, 401, no leaks
     // ==================================================================
     console.log("— Seguridad (cabeceras / CORS / errores) —");
     const rootRes = await fetch("https://localhost:4000/");
@@ -287,35 +287,35 @@ async function req(path, { method = "GET", token, body } = {}) {
     else bad("404", new Error(nfBody.slice(0, 80)));
 
     // ==================================================================
-    // REMEDIACIÓN PENTEST 2026-12-17 — regresiones R1-R13
-    // (cada prueba reproduce el hallazgo del informe y verifica el fix)
+    // PENTEST REMEDIATION 2026-12-17 — regressions R1-R13
+    // (each test reproduces the report's finding and verifies the fix)
     // ==================================================================
     console.log("— Regresiones pentest (R1-R13) —");
 
-    // R1 (#1 crítica): escalada de privilegios por self-PATCH de roles
+    // R1 (#1 critical): privilege escalation via self-PATCH of roles
     {
       const detailA = await req(`/servers/${srvId}`, { token: aTok });
       const adminRole = detailA.data.roles.find((r) => r.name === "Admin");
-      // b es miembro normal (SIN MANAGE_ROLES):
+      // b is a normal member (WITHOUT MANAGE_ROLES):
       const selfRoles = await req(`/servers/${srvId}/members/${bId}`, { method: "PATCH", token: bTok, body: { roles: [adminRole.id] } });
-      // rol inexistente en el servidor (incluso con permiso) → 400
+      // role that does not exist in the server (even with permission) → 400
       const ghost = await req(`/servers/${srvId}/members/${bId}`, { method: "PATCH", token: aTok, body: { roles: [999999] } });
-      // el self-edit de nickname sigue permitido sin permisos
+      // nickname self-edit is still allowed without permissions
       const nick = await req(`/servers/${srvId}/members/${bId}`, { method: "PATCH", token: bTok, body: { nickname: "apodo-b" } });
       if (selfRoles.status === 403 && ghost.status === 400 && nick.status === 200)
         ok("R1(#1): self-PATCH roles → 403, rol ajeno → 400, nickname propio → 200");
       else bad("R1 roles", new Error(`statuses ${selfRoles.status}/${ghost.status}/${nick.status}`));
-      // el owner SÍ puede asignar un rol válido… y lo revocamos para no
-      // alterar los permisos de b en las pruebas posteriores.
+      // the owner CAN assign a valid role… and we revoke it so as not to
+      // alter b's permissions in later tests.
       const asignar = await req(`/servers/${srvId}/members/${bId}`, { method: "PATCH", token: aTok, body: { roles: [adminRole.id] } });
       const revocar = await req(`/servers/${srvId}/members/${bId}`, { method: "PATCH", token: aTok, body: { roles: [] } });
       if (asignar.status === 200 && revocar.status === 200) ok("R1(#1): owner asigna/revoca rol válido → 200");
       else bad("R1 asignar", new Error(`statuses ${asignar.status}/${revocar.status}`));
     }
 
-    // R3 (#3): pins/reacciones sin control de acceso
+    // R3 (#3): pins/reactions without access control
     {
-      const nn = await req("/auth/register", { method: "POST", body: mk("nora") }); // NO miembro
+      const nn = await req("/auth/register", { method: "POST", body: mk("nora") }); // NOT a member
       const nTok = nn.data.accessToken;
       const pinsNo = await req(`/channels/${textCh.id}/pins`, { token: nTok });
       const pinNo = await req(`/messages/${m1.data.message.id}/pin`, { method: "POST", token: nTok });
@@ -323,20 +323,20 @@ async function req(path, { method = "GET", token, body } = {}) {
       if (pinsNo.status === 403 && pinNo.status === 403 && reactNo.status === 403)
         ok("R3(#3): no-miembro recibe 403 en pins/pin/react de canal ajeno");
       else bad("R3 no-miembro", new Error(`statuses ${pinsNo.status}/${pinNo.status}/${reactNo.status}`));
-      // miembro NO autor, SIN MANAGE_MESSAGES: no puede fijar mensaje ajeno
+      // member NOT the author, WITHOUT MANAGE_MESSAGES: cannot pin someone else's message
       const pinB = await req(`/messages/${m1.data.message.id}/pin`, { method: "POST", token: bTok });
       if (pinB.status === 403) ok("R3(#3): miembro sin MANAGE_MESSAGES no fija mensaje ajeno");
       else bad("R3 pin ajeno", new Error("status " + pinB.status));
-      // …pero su PROPIO mensaje sí puede fijarlo
+      // …but they CAN pin their OWN message
       const mB = await req(`/channels/${textCh.id}/messages`, { method: "POST", token: bTok, body: { content: "mío para fijar" } });
       const pinBown = await req(`/messages/${mB.data.message.id}/pin`, { method: "POST", token: bTok });
       if (pinBown.status === 200 && !!pinBown.data.pinned) ok("R3(#3): autor fija su propio mensaje → 200");
       else bad("R3 pin propio", new Error("status " + pinBown.status));
-      // owner (ADMIN ⇒ MANAGE_MESSAGES) puede fijar mensaje ajeno
+      // owner (ADMIN ⇒ MANAGE_MESSAGES) can pin someone else's message
       const pinA = await req(`/messages/${mB.data.message.id}/pin`, { method: "POST", token: aTok });
       if (pinA.status === 200) ok("R3(#3): owner fija mensaje ajeno → 200");
       else bad("R3 pin owner", new Error("status " + pinA.status));
-      // DM: los dos miembros pueden fijar; foránea 403 en pin Y pins
+      // DM: the two members can pin; outsider gets 403 on pin AND pins
       const dm1 = await req("/channels/dm", { method: "POST", token: aTok, body: { recipientId: bId } });
       const dmId = dm1.data.channel.id;
       const mAb = await req(`/channels/${dmId}/messages`, { method: "POST", token: aTok, body: { content: "secreto dm" } });
@@ -348,7 +348,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R3 dm", new Error(`statuses ${pinDm.status}/${pinsDmNo.status}/${pinDmNo.status}`));
     }
 
-    // R5 (#5): email expuesto en perfiles/miembros/mensajes/amistades
+    // R5 (#5): email exposed in profiles/members/messages/friends
     {
       const pu = await req(`/users/${bId}`, { token: aTok });
       const listM = await req(`/channels/${textCh.id}/messages`, { token: aTok });
@@ -356,7 +356,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       const dm2 = await req("/channels/dm", { method: "POST", token: aTok, body: { recipientId: bId } });
       const dmDetail = await req(`/channels/${dm2.data.channel.id}`, { token: aTok });
       const dmPeer = (dmDetail.data.members || []).find((u) => u.id === bId);
-      // respuesta de solicitud de amistad (no incluye el email del propio solicitante)
+      // friend request response (does not include the requester's own email)
       const olga = await req("/auth/register", { method: "POST", body: mk("olga") });
       const fr = await req("/friends", { method: "POST", token: olga.data.accessToken, body: { userId: aId } });
       const frBody = JSON.stringify(fr.data);
@@ -369,7 +369,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R5 email", new Error(`perfil=${JSON.stringify(pu.data.user)?.slice(0, 60)} autor=${authorM?.email} peer=${JSON.stringify(dmPeer)?.slice(0, 60)} fr=${frBody.slice(0, 80)}`));
     }
 
-    // R6 (#6): X-Forwarded-For spoof ya NO crea buckets de rate-limit nuevos
+    // R6 (#6): X-Forwarded-For spoof NO LONGER creates new rate-limit buckets
     {
       const rem = [];
       let skipped = false;
@@ -380,7 +380,7 @@ async function req(path, { method = "GET", token, body } = {}) {
           body: JSON.stringify({ email: `nadie_${ts}@t.com`, password: "mala12345" }),
         });
         const rv = r.headers.get("ratelimit-remaining");
-        if (i === 0 && r.status === 429) { skipped = true; break; } // bucket agotado por ejecuciones repetidas
+        if (i === 0 && r.status === 429) { skipped = true; break; } // bucket exhausted by repeated runs
         rem.push(Number(rv));
       }
       if (skipped) console.log("  ⚠️ authLimiter agotado (ejecuciones repetidas < 15 min): R6 omitida");
@@ -389,7 +389,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R6 XFF", new Error("remaining=" + JSON.stringify(rem)));
     }
 
-    // R7 (#7): timing de login igualado entre email existente e inexistente
+    // R7 (#7): login timing equalized between existing and non-existing email
     {
       const t0 = Date.now();
       await req("/auth/login", { method: "POST", body: { email: b.data.user.email, password: "password123" } });
@@ -403,7 +403,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R7 timing", new Error(`existente=${tExist}ms inexistente=${tNoExist}ms (diff ${diff}ms)`));
     }
 
-    // R8 (#8): extensión la impone el MIME, no el filename del cliente
+    // R8 (#8): the extension is imposed by the MIME, not the client's filename
     {
       const evil = await reqForm(`/channels/${textCh.id}/messages`, {
         token: aTok,
@@ -417,7 +417,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R8 ext", new Error(`status=${evil.status} url=${url} ct=${ct}`));
     }
 
-    // R9 (#9): logout revoca el access token actual (token_version)
+    // R9 (#9): logout revokes the current access token (token_version)
     {
       const u9 = await req("/auth/register", { method: "POST", body: mk("paula") });
       const t9 = u9.data.accessToken;
@@ -429,9 +429,9 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R9 logout", new Error(`statuses ${me1.status}/${lo.status}/${me2.status}`));
     }
 
-    // R10 (#10): npm audit limpio → se verifica aparte (ver informe).
+    // R10 (#10): npm audit clean → verified separately (see report).
 
-    // R11 (#13): clave at-rest POR CANAL + fallback legacy + muerte de openSealed
+    // R11 (#13): at-rest key PER CHANNEL + legacy fallback + death of openSealed
     {
       const { encryptForChannel, decryptFromChannel, encryptLegacy, initCrypto } = await import("./lib/crypto.js");
       await initCrypto();
@@ -447,7 +447,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R11 crypto", new Error(`distinto=${c1 !== c2} round=${round} crossFalla=${crossFalla} legacy=${legacyOk}`));
     }
 
-    // R12 (#15): la DB se sirve con permisos 600
+    // R12 (#15): the DB is served with 600 permissions
     {
       const fsMod = await import("node:fs");
       const mode = fsMod.statSync(pathMod.resolve(import.meta.dirname, "../data/app.db")).mode & 0o777;
@@ -455,13 +455,13 @@ async function req(path, { method = "GET", token, body } = {}) {
       else bad("R12 chmod", new Error("mode=" + mode.toString(8)));
     }
 
-    // R13 (#18): discriminador criptográfico + validación de clave E2E
+    // R13 (#18): cryptographic discriminator + E2E key validation
     {
       const u13 = await req("/auth/register", { method: "POST", body: mk("queralt") });
       const disc = String(u13.data.user?.discriminator || "");
       const badKey = await req("/users/me/key", { method: "PUT", token: u13.data.accessToken, body: { publicKey: "corta" } });
       const badKey2 = await req("/users/me/key", { method: "PUT", token: u13.data.accessToken, body: { publicKey: "!!!!" + "A".repeat(40) } });
-      const goodKey = Buffer.alloc(32, 7).toString("base64"); // 32 bytes → base64 válido
+      const goodKey = Buffer.alloc(32, 7).toString("base64"); // 32 bytes → valid base64
       const okKey = await req("/users/me/key", { method: "PUT", token: u13.data.accessToken, body: { publicKey: goodKey } });
       if (/^[0-9]{4}$/.test(disc) && badKey.status === 400 && badKey2.status === 400 && okKey.status === 200)
         ok("R13(#18): discriminator 4 dígitos + clave E2E validada (400 inválida, 200 válida)");
@@ -469,9 +469,9 @@ async function req(path, { method = "GET", token, body } = {}) {
     }
 
     // ==================================================================
-    // REMEDIACIÓN RONDA 2 (informe 2026-12-17, hallazgos R2-1…R2-14) —
-    // regresiones de lógica de negocio. Las de Socket.IO (R2-1 tiempo real
-    // y R2-12 presence) están en test-socket.mjs.
+    // ROUND 2 REMEDIATION (report 2026-12-17, findings R2-1…R2-14) —
+    // business-logic regressions. The Socket.IO ones (R2-1 real time
+    // and R2-12 presence) are in test-socket.mjs.
     // ==================================================================
     console.log("— Regresiones ronda 2 (R2) —");
     {
@@ -492,19 +492,19 @@ async function req(path, { method = "GET", token, body } = {}) {
       const inv0R2 = await req(`/servers/${srvIdR2}/invite`, { method: "POST", token: oTok });
       await req(`/servers/join/${inv0R2.data.code}`, { method: "POST", token: mTok });
 
-      // ---- R2-1: overwrites de permisos POR CANAL ----
+      // ---- R2-1: permission overwrites PER CHANNEL ----
       const chSecR2 = (await req(`/channels/server/${srvIdR2}`, { method: "POST", token: oTok, body: { name: `secretos_${ts}` } })).data.channel;
-      // miembro normal SIN MANAGE_ROLES no puede tocar overwrites
+      // normal member WITHOUT MANAGE_ROLES cannot touch overwrites
       const put403 = await req(`/channels/${chSecR2.id}/permissions/${mId}`, { method: "PUT", token: mTok, body: { targetType: "member", allow: ["VIEW_CHANNEL"] } });
-      // owner niega VIEW_CHANNEL a m EN ESE canal
+      // owner denies VIEW_CHANNEL to m IN THAT channel
       const putOk = await req(`/channels/${chSecR2.id}/permissions/${mId}`, { method: "PUT", token: oTok, body: { targetType: "member", deny: ["VIEW_CHANNEL"] } });
-      // m: el canal desaparece del detalle del servidor y da 403 al leer
+      // m: the channel disappears from the server detail and gives 403 on read
       const mDet1 = await req(`/servers/${srvIdR2}`, { token: mTok });
       const mMsg1 = await req(`/channels/${chSecR2.id}/messages`, { token: mTok });
       const oMsg1 = await req(`/channels/${chSecR2.id}/messages`, { token: oTok });
-      // nombre de permiso inexistente → 400
+      // non-existent permission name → 400
       const badPerm = await req(`/channels/${chSecR2.id}/permissions/${mId}`, { method: "PUT", token: oTok, body: { targetType: "member", deny: ["PERM_FANTASMA"] } });
-      // quitar el overwrite → m vuelve a ver el canal
+      // remove the overwrite → m sees the channel again
       const delOw = await req(`/channels/${chSecR2.id}/permissions/${mId}?targetType=member`, { method: "DELETE", token: oTok });
       const mDet2 = await req(`/servers/${srvIdR2}`, { token: mTok });
       const oculto1 = !mDet1.data.channels.some((c) => c.id === chSecR2.id);
@@ -513,7 +513,7 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-1: deny VIEW_CHANNEL oculta canal (lista+lectura), sin MANAGE_ROLES → 403, quitar → visible");
       else bad("R2-1 overwrites", new Error(`put403=${put403.status} putOk=${putOk.status} oculto=${oculto1} msgs=${mMsg1.status}/${oMsg1.status} badPerm=${badPerm.status} del=${delOw.status} visible=${visible2}`));
 
-      // ---- R2-5: parentId validado + mensajes solo en texto/DM ----
+      // ---- R2-5: parentId validated + messages only in text/DM ----
       const catR2 = (await req(`/channels/server/${srvIdR2}`, { method: "POST", token: oTok, body: { name: `cats_${ts}`, type: "category" } })).data.channel;
       const underCat = await req(`/channels/server/${srvIdR2}`, { method: "POST", token: oTok, body: { name: `bajo-cat_${ts}`, parentId: catR2.id } });
       const parentText = await req(`/channels/server/${srvIdR2}`, { method: "POST", token: oTok, body: { name: `padre-text_${ts}`, parentId: textChR2.id } });
@@ -527,7 +527,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       const patchCat = await req(`/channels/${textChR2.id}`, { method: "PATCH", token: oTok, body: { parentId: catR2.id } });
       const patchOtro = await req(`/channels/${textChR2.id}`, { method: "PATCH", token: oTok, body: { parentId: textChB.id } });
       const patchNull = await req(`/channels/${textChR2.id}`, { method: "PATCH", token: oTok, body: { parentId: null } });
-      // publicar en canal de voz / categoría → 400
+      // posting in a voice channel / category → 400
       const msgEnVoz = await req(`/channels/${vchR2.id}/messages`, { method: "POST", token: oTok, body: { content: "hola voz" } });
       const msgEnCat = await req(`/channels/${catR2.id}/messages`, { method: "POST", token: oTok, body: { content: "hola cat" } });
       if (underCat.status === 201 && parentText.status === 400 && parentGhost.status === 400 && parentOtro.status === 400 &&
@@ -536,7 +536,7 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-5: parentId exige categoría del mismo servidor (POST+PATCH) y voz/categoría no admiten mensajes");
       else bad("R2-5 parentId", new Error(`underCat=${underCat.status} parentText=${parentText.status} ghost=${parentGhost.status} otro=${parentOtro.status} self=${patchSelf.status} cat=${patchCat.status} patchOtro=${patchOtro.status} null=${patchNull.status} voz=${msgEnVoz.status} catMsg=${msgEnCat.status}`));
 
-      // ---- R2-2: replyTo validado (existe, mismo canal, no borrado) ----
+      // ---- R2-2: replyTo validated (exists, same channel, not deleted) ----
       const msg1R2 = (await req(`/channels/${textChR2.id}/messages`, { method: "POST", token: oTok, body: { content: "raíz r2" } })).data.message;
       const repOk = await req(`/channels/${textChR2.id}/messages`, { method: "POST", token: oTok, body: { content: "respuesta válida", replyTo: msg1R2.id } });
       const repGhost = await req(`/channels/${textChR2.id}/messages`, { method: "POST", token: oTok, body: { content: "fantasma", replyTo: 99999999 } });
@@ -548,10 +548,10 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-2: replyTo válido 201; inexistente/otro canal/borrado → 400");
       else bad("R2-2 replyTo", new Error(`ok=${repOk.status} ghost=${repGhost.status} otro=${repOtroCanal.status} borrado=${repBorrado.status}`));
 
-      // ---- R2-6/R3-11: el flag enc se valida según el tipo de canal ----
-      // R3-11: en canal de servidor, enc:"e2e" se RECHAZA con 400 (antes R2-6
-      // lo ignoraba en silencio y guardaba ciphertext indecifrable para el
-      // resto de miembros — msg 226 del pentest).
+      // ---- R2-6/R3-11: the enc flag is validated per channel type ----
+      // R3-11: in a server channel, enc:"e2e" is REJECTED with 400 (before,
+      // R2-6 silently ignored it and stored ciphertext undecryptable for the
+      // rest of the members — pentest msg 226).
       const e2eSrv = await req(`/channels/${textChR2.id}/messages`, { method: "POST", token: oTok, body: { content: "fingiendo e2e", enc: "e2e", nonce: "nonce-falso" } });
       const dmR2 = (await req("/channels/dm", { method: "POST", token: oTok, body: { recipientId: xId } })).data.channel;
       const msgE2Edm = (await req(`/channels/${dmR2.id}/messages`, { method: "POST", token: oTok, body: { content: "e2e real", enc: "e2e", nonce: "n1" } })).data.message;
@@ -561,29 +561,29 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-6/R3-11: canal de servidor rechaza enc=e2e (400); DM honra enc=e2e");
       else bad("R2-6/R3-11 enc", new Error(`servidor=${e2eSrv.status} dm=${foundDm?.enc}`));
 
-      // ---- R2-8: joined_at se rellena en membresías nuevas ----
+      // ---- R2-8: joined_at is filled in on new memberships ----
       const joinMemR2 = sql2.prepare("SELECT joined_at FROM channel_members WHERE channel_id = ? AND user_id = ?").get(dmR2.id, oId);
       const joinSrvR2 = sql2.prepare("SELECT joined_at FROM server_members WHERE server_id = ? AND user_id = ?").get(srvIdR2, mId);
       if (joinMemR2 && joinMemR2.joined_at > 0 && joinSrvR2 && joinSrvR2.joined_at > 0)
         ok("R2-8: joined_at presente en channel_members y server_members");
       else bad("R2-8 joined_at", new Error(JSON.stringify({ joinMemR2, joinSrvR2 })));
 
-      // ---- R2-3/R2-4: amistad en group-dm + salir de DMs ----
+      // ---- R2-3/R2-4: friendship in group-dm + leaving DMs ----
       const grpSinAmistad = await req("/channels/group-dm", { method: "POST", token: oTok, body: { recipientIds: [xId], name: "Gr2" } });
-      // o y x AÚN no son amigos → 403
+      // o and x are NOT yet friends → 403
       await req("/friends", { method: "POST", token: oTok, body: { userId: xId } });
       const acep = await req(`/friends/${oId}/accept`, { method: "POST", token: xTok });
       const grpConAmistad = await req("/channels/group-dm", { method: "POST", token: oTok, body: { recipientIds: [xId], name: "Ggr2" } });
-      // salir del DM 1:1 (o es owner → la propiedad pasa a x)
+      // leaving the 1:1 DM (o is owner → ownership passes to x)
       const leaveDm = await req(`/channels/${dmR2.id}/members/me`, { method: "DELETE", token: oTok });
-      const dmGone = await req(`/channels/${dmR2.id}`, { token: xTok }); // x sigue dentro → 200
-      // x sale (último miembro) → el DM se elimina
+      const dmGone = await req(`/channels/${dmR2.id}`, { token: xTok }); // x is still inside → 200
+      // x leaves (last member) → the DM is deleted
       const leaveDmFinal = await req(`/channels/${dmR2.id}/members/me`, { method: "DELETE", token: xTok });
       const dm404 = await req(`/channels/${dmR2.id}`, { token: xTok });
-      // group-dm: o sale → owner pasa al miembro más antiguo (x)
+      // group-dm: o leaves → owner passes to the oldest member (x)
       const grpId = grpConAmistad.data?.channel?.id;
       const leaveGrp = grpId ? await req(`/channels/${grpId}/members/me`, { method: "DELETE", token: oTok }) : { status: 0 };
-      // grupo de 2: al salir o queda x como owner
+      // group of 2: when o leaves, x remains as owner
       if (grpSinAmistad.status === 403 && acep.status === 200 && grpConAmistad.status === 201 &&
           leaveDm.status === 200 && leaveDm.data.newOwnerId === xId && dmGone.status === 200 &&
           leaveDmFinal.data?.deleted === true && dm404.status === 404 &&
@@ -591,9 +591,9 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-3/R2-4: group-dm exige amistad; salir de DM transfiere owner; último miembro borra el canal");
       else bad("R2-3/R2-4 dm", new Error(`sinAmistad=${grpSinAmistad.status} acep=${acep.status} grp=${grpConAmistad.status} leaveDm=${leaveDm.status}/${leaveDm.data?.newOwnerId} dmGone=${dmGone.status} final=${leaveDmFinal.data?.deleted} dm404=${dm404.status} leaveGrp=${leaveGrp.status}/${leaveGrp.data?.newOwnerId}`));
 
-      // ---- R2-9: moderación y ciclo de vida del servidor ----
-      const kickSinPermiso = await req(`/servers/${srvIdR2}/members/${oId}`, { method: "DELETE", token: mTok }); // m sin KICK
-      const kickSelf = await req(`/servers/${srvIdR2}/members/${oId}`, { method: "DELETE", token: oTok });       // owner no se expulsa
+      // ---- R2-9: server moderation and lifecycle ----
+      const kickSinPermiso = await req(`/servers/${srvIdR2}/members/${oId}`, { method: "DELETE", token: mTok }); // m without KICK
+      const kickSelf = await req(`/servers/${srvIdR2}/members/${oId}`, { method: "DELETE", token: oTok });       // owner cannot kick self
       const kickM = await req(`/servers/${srvIdR2}/members/${mId}`, { method: "DELETE", token: oTok });
       const miembrosTrasKick = (await req(`/servers/${srvIdR2}/members`, { token: oTok })).data.members;
       const invKick = await req(`/servers/${srvIdR2}/invite`, { method: "POST", token: oTok });
@@ -613,7 +613,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       const delSrvSinPermiso = await req(`/servers/${srvIdR2}`, { method: "DELETE", token: mTok });
       const transfer = await req(`/servers/${srvIdR2}/transfer`, { method: "POST", token: oTok, body: { userId: mId } });
       const detTrasTransfer = await req(`/servers/${srvIdR2}`, { token: mTok });
-      const leaveOwnerConMiembros = await req(`/servers/${srvIdR2}/leave`, { method: "POST", token: mTok }); // m ya es owner, o sigue dentro
+      const leaveOwnerConMiembros = await req(`/servers/${srvIdR2}/leave`, { method: "POST", token: mTok }); // m is already owner, o is still inside
       const delSrv = await req(`/servers/${srvIdR2}`, { method: "DELETE", token: mTok });
       const srv404 = await req(`/servers/${srvIdR2}`, { token: mTok });
       const miembrosTrasKickIds = miembrosTrasKick.map((x) => x.userId);
@@ -626,21 +626,21 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-9: kick/ban/unban/roles/transfer/leave/delete con permisos y protección del owner");
       else bad("R2-9 moderación", new Error(`kickSinPermiso=${kickSinPermiso.status} kickSelf=${kickSelf.status} kickM=${kickM.status} trasKick=${!miembrosTrasKickIds.includes(mId)} rejoin=${rejoin.status} ban=${banM.status} baneado=${joinBaneado.status} unban=${unban.status} rejoin2=${rejoin2.status} banOwner=${banOwner.status} rolEdit=${rolEdit.status} everyone=${borrarEveryone.status} borrarRol=${borrarRol.status} delSinPermiso=${delSrvSinPermiso.status} transfer=${transfer.status} ownerId=${detTrasTransfer.data.server.ownerId} leaveOwner=${leaveOwnerConMiembros.status} delSrv=${delSrv.status} srv404=${srv404.status}`));
 
-      // ---- R2-10: LIKE escapado en búsqueda (% y _ son literales) ----
+      // ---- R2-10: escaped LIKE in search (% and _ are literals) ----
       const esc1 = await req("/auth/register", { method: "POST", body: { username: `e1_${ts}_lit`, email: `e1_${ts}@t.com`, password: "password123" } });
       const esc2 = await req("/auth/register", { method: "POST", body: { username: `e2_${ts}Zlit`, email: `e2_${ts}@t.com`, password: "password123" } });
-      // sin escapar, "_" es comodín: e2_<ts>Zlit también casaría con _<ts>_lit
+      // unescaped, "_" is a wildcard: e2_<ts>Zlit would also match _<ts>_lit
       const busqueda = await req(`/users/search?q=_${ts}_lit`, { token: oTok });
       const nombres = (busqueda.data.users || []).map((u) => u.username);
-      // "%" sin escapar casaría con cualquier usuario que contenga "100";
-      // escapado solo coincide con "100%" literal (casi nadie lo tiene).
+      // an unescaped "%" would match any user whose name contains "100";
+      // escaped, it only matches a literal "100%" (almost nobody has one).
       const pct = await req(`/users/search?q=100%25`, { token: oTok });
       const pctAllLiteral = (pct.data.users || []).every((u) => u.username.includes("100%"));
       if (nombres.includes(esc1.data.user.username) && !nombres.includes(esc2.data.user.username) && pctAllLiteral)
         ok("R2-10: búsqueda escapa _ y % (coincidencia literal, sin matching universal)");
       else bad("R2-10 búsqueda", new Error(`nombres=${JSON.stringify(nombres)} pctNoLiteral=${JSON.stringify((pct.data.users || []).filter((u) => !u.username.includes("100%")).map((u) => u.username))}`));
 
-      // ---- R2-11: rate-limit de solicitudes + tope + expiración ----
+      // ---- R2-11: request rate-limit + cap + expiration ----
       const f1 = await req("/auth/register", { method: "POST", body: mk("r2f1") });
       let vio429 = false;
       let msg429 = "";
@@ -651,7 +651,7 @@ async function req(path, { method = "GET", token, body } = {}) {
       if (vio429 && /demasiadas/i.test(msg429)) ok("R2-11: friendLimiter activo (21ª solicitud → 429)");
       else bad("R2-11 limiter", new Error(`vio429=${vio429} msg=${msg429}`));
 
-      // tope de pendientes salientes: seed directo de 30 usuarios dummy + 30 pending
+      // cap on outgoing pendings: direct seed of 30 dummy users + 30 pending
       const f2 = await req("/auth/register", { method: "POST", body: mk("r2f2") });
       const f2Id = f2.data.user.id;
       const insUser = sql2.prepare("INSERT INTO users (username, discriminator, email, password_hash, public_key, created_at, last_seen) VALUES (?,?,?,?,'',?,?)");
@@ -667,7 +667,7 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-11: tope de 30 pendientes salientes → 429");
       else bad("R2-11 tope", new Error(`status=${capRes.status} err=${capRes.data.error}`));
 
-      // expiración perezosa (>30 días)
+      // lazy expiration (>30 days)
       const f3 = await req("/auth/register", { method: "POST", body: mk("r2f3") });
       const f3Id = f3.data.user.id;
       insFriend.run(f3Id, dummyIds[0], Date.now() - 31 * 86400000, Date.now() - 31 * 86400000);
@@ -676,14 +676,14 @@ async function req(path, { method = "GET", token, body } = {}) {
       if (staleGone) ok("R2-11: expiración perezosa de pendings >30 días");
       else bad("R2-11 expiración", new Error(JSON.stringify(listaF3.data.outgoing?.map((p) => p.createdAt))));
 
-      // ---- R2-13: invites con expiración + revocación ----
+      // ---- R2-13: invites with expiration + revocation ----
       const invCorta = await req(`/servers/${srvBId}/invite`, { method: "POST", token: oTok, body: { maxAgeSeconds: 1 } });
       await r2Wait(1400);
       const joinExpirado = await req(`/servers/join/${invCorta.data.code}`, { method: "POST", token: xTok });
       const invDefault = await req(`/servers/${srvBId}/invite`, { method: "POST", token: oTok });
       const ttl7d = invDefault.data.expiresAt - Date.now();
       const invRevocar = await req(`/servers/${srvBId}/invite`, { method: "POST", token: oTok });
-      const revocarAjeno = await req(`/invites/${invRevocar.data.code}`, { method: "DELETE", token: xTok }); // x sin relación
+      const revocarAjeno = await req(`/invites/${invRevocar.data.code}`, { method: "DELETE", token: xTok }); // x unrelated
       const revocar = await req(`/invites/${invRevocar.data.code}`, { method: "DELETE", token: oTok });
       const joinRevocado = await req(`/servers/join/${invRevocar.data.code}`, { method: "POST", token: xTok });
       if (joinExpirado.status === 410 && ttl7d > 6.9 * 86400000 && ttl7d <= 7.1 * 86400000 &&
@@ -691,14 +691,14 @@ async function req(path, { method = "GET", token, body } = {}) {
         ok("R2-13: invite expira (410), TTL default 7d, revocación (403 ajeno / 200 creador / 404 tras revocar)");
       else bad("R2-13 invites", new Error(`expirado=${joinExpirado.status} ttl=${Math.round(ttl7d / 86400000)}d ajeno=${revocarAjeno.status} revocar=${revocar.status} joinRevocado=${joinRevocado.status}`));
 
-      // ---- Ítem 8: 409 de registro diferenciado (username vs email) ----
+      // ---- Item 8: differentiated register 409 (username vs email) ----
       const dupUser = await req("/auth/register", { method: "POST", body: { username: r2o.data.user.username, email: `otro_${ts}@t.com`, password: "password123" } });
       const dupEmail = await req("/auth/register", { method: "POST", body: { username: `nuevo_${ts}`, email: r2o.data.user.email, password: "password123" } });
       if (dupUser.status === 409 && dupUser.data.field === "username" && dupEmail.status === 409 && dupEmail.data.field === "email")
         ok("Ítem8: 409 diferenciado con campo (username/email)");
       else bad("Ítem8 409", new Error(`user=${dupUser.status}/${dupUser.data.field} email=${dupEmail.status}/${dupEmail.data.field}`));
 
-      // ---- R2-7: purga de archivos huérfanos en /uploads ----
+      // ---- R2-7: purge of orphan files in /uploads ----
       const fsMod = await import("node:fs");
       const { purgeOrphanUploads, migrateLegacyMessages } = await import("./lib/cleanup.js");
       const { encryptLegacy, decryptWithChannelKey, initCrypto } = await import("./lib/crypto.js");
@@ -714,14 +714,14 @@ async function req(path, { method = "GET", token, body } = {}) {
       const removed = purgeOrphanUploads();
       const oldGone = !fsMod.existsSync(pathMod.join(upDir, orphanOld));
       const newStays = fsMod.existsSync(pathMod.join(upDir, orphanNew));
-      fsMod.unlinkSync(pathMod.join(upDir, orphanNew)); // limpieza del test
+      fsMod.unlinkSync(pathMod.join(upDir, orphanNew)); // test cleanup
       if (removed >= 1 && oldGone && newStays)
         ok("R2-7: purga borra huérfanos >1h y conserva uploads recientes");
       else bad("R2-7 purga", new Error(`removed=${removed} oldGone=${oldGone} newStays=${newStays}`));
 
-      // ---- Ítem 8: migración del histórico legacy a clave por canal ----
-      // OJO: el bloque R2-9 borró srvIdR2 en cascada, así que el canal
-      // textChR2 ya no existe — se crea uno nuevo (en srvB, que sobrevive).
+      // ---- Item 8: migration of the legacy history to per-channel key ----
+      // NOTE: the R2-9 block deleted srvIdR2 in cascade, so the channel
+      // textChR2 no longer exists — a new one is created (in srvB, which survives).
       const chMig = (await req(`/channels/server/${srvBId}`, { method: "POST", token: oTok, body: { name: `mig_${ts}` } })).data.channel;
       const plainTxt = `histórico r2 ${ts}`;
       const legacyContent = encryptLegacy(chMig.id, plainTxt);
