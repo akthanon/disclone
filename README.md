@@ -1,4 +1,4 @@
-# Disclone — Discord Clone
+# Disclone
 
 A complete, security-hardened Discord-style web app: **messages, servers, voice/video
 channels, screen sharing, end-to-end (E2E) encryption for DMs, at-rest encryption on the
@@ -8,7 +8,7 @@ with global user search and group DMs.**
 npm monorepo with two workspaces:
 
 ```
-discord-clone/
+disclone/
 ├── server/   # Node.js backend (Express + Socket.IO + node:sqlite)
 └── client/   # React frontend (Vite + Zustand + Web Crypto + WebRTC)
 ```
@@ -23,7 +23,7 @@ reboots** and restarts itself if it ever crashes:
 
 ```bash
 git clone https://github.com/akthanon/disclone.git disclone
-cd discord-clone
+cd disclone
 ./install.sh
 ```
 
